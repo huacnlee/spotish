@@ -421,6 +421,12 @@ function MenuEntries(props: { name: string; image: string }) {
         </View>
         <Separator />
       </If>
+      {/* Signed out (or not known yet): the way back to logging in, also
+          after the first run's sheet was dismissed. */}
+      <If when={signedIn() !== true}>
+        <Entry icon="logIn" label="Log in" onSelect={signIn} />
+        <Separator />
+      </If>
       <If when={!premium()}>
         <Entry icon="crown" label="Premium" external onSelect={openPremium} />
       </If>

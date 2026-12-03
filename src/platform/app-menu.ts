@@ -19,6 +19,8 @@ import { isAvailable as hasWindow, Menu, type MenuItem } from "nsh/desktop";
 export interface MenuState {
   /** Whether this is a release that updates itself (not the demo). */
   updates: boolean;
+  /** Whether an account is signed in (false or unknown: Log In shows). */
+  signedIn: boolean;
   /** Whether the sidebar shows (desktop layout) and is folded. */
   sidebar: { shown: boolean; collapsed: boolean };
   /** Whether a track is loaded and the controls can act. */
@@ -38,6 +40,7 @@ export interface MenuState {
 export interface MenuCommands {
   about(): void;
   checkForUpdates(): void;
+  signIn(): void;
   toggleSidebar(): void;
   nowPlaying(): void;
   lyrics(): void;
@@ -88,6 +91,9 @@ export function appMenu(state: MenuState, run: MenuCommands, os: string = platfo
         { label: "About Spotish", onSelect: run.about },
         state.updates && { label: "Check for Updates…", onSelect: run.checkForUpdates },
         sep,
+        // Always reachable while signed out, whatever the first run chose.
+        !state.signedIn && { label: "Log In…", onSelect: run.signIn },
+        !state.signedIn && sep,
         { role: "hide", label: "Hide Spotish" },
         { role: "hideOthers" },
         { role: "showAll" },
