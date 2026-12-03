@@ -14,7 +14,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
-    sync::{Arc, Mutex, RwLock},
+    sync::{Arc, Mutex, RwLock, mpsc},
     time::{Duration, Instant},
 };
 
@@ -43,6 +43,56 @@ const MAX_ENTRIES: usize = 20_000;
 /// How long the player's token is used after it last signed a request. Its
 /// tokens last an hour; past this the player is asked for a new one.
 const TOKEN_FRESH: Duration = Duration::from_secs(40 * 60);
+
+/// How many threads ask Spotify for data. A few, kept: every thread the
+/// allocator sees gets an arena of its own that it keeps, so a thread per
+/// request costs tens of megabytes.
+const DATA_THREADS: usize = 4;
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Runs `job` on one of the data threads.
+pub fn spawn(job: impl FnOnce() + Send + 'static) {
+    static JOBS: std::sync::OnceLock<Mutex<mpsc::Sender<Job>>> = std::sync::OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let rx = Arc::new(Mutex::new(rx));
+        for i in 0..DATA_THREADS {
+            let rx = rx.clone();
+            let started = std::thread::Builder::new().name(format!("spotish-data-{i}")).spawn(move || {
+                loop {
+                    let job = rx.lock().unwrap().recv();
+                    match job {
+                        Ok(job) => {
+                            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                                log::error!("a data request panicked");
+                            }
+                            give_back_memory();
+                        }
+                        Err(_) => return,
+                    }
+                }
+            });
+            if let Err(e) = started {
+                log::error!("could not start a data thread: {e}");
+            }
+        }
+        Mutex::new(tx)
+    });
+    if jobs.lock().unwrap().send(Box::new(job)).is_err() {
+        log::error!("the data threads are gone");
+    }
+}
+
+/// Returns what an answer's parsing freed to the system: glibc keeps it in
+/// the data thread's arena otherwise.
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only releases free memory.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
 
 /// What the player signs its requests with, as the bridge reads it.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -675,7 +725,7 @@ fn scan_scripts(agent: &ureq::Agent, user_agent: &str, wanted: &str) -> Result<H
     let chunks: Vec<String> = chunk_files(&js).into_iter().map(|f| format!("{base}{f}")).collect();
     log::info!("web: {wanted} is not in the main script; reading up to {} more", chunks.len());
     // A few at a time, until it turns up.
-    for batch in chunks.chunks(8) {
+    for batch in chunks.chunks(4) {
         let read: Vec<HashMap<String, String>> = std::thread::scope(|s| {
             let handles: Vec<_> =
                 batch.iter().map(|url| s.spawn(move || get(url).map(|js| declared_hashes(&js)))).collect();

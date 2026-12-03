@@ -359,7 +359,7 @@ impl Live {
     }
 }
 
-/// Answers `command` from Spotify directly, on a thread of its own. When
+/// Answers `command` from Spotify directly, on one of the data threads. When
 /// Spotify turns the token down and `retry` is given, the token is
 /// forgotten and the command goes to the session instead, which gets the
 /// player to sign a new one.
@@ -370,7 +370,7 @@ fn ask_web(
     retry: Option<mpsc::Sender<Request>>,
 ) {
     log::debug!("web: {}", command.name());
-    let spawned = std::thread::Builder::new().name("spotish-data".into()).spawn(move || {
+    super::web::spawn(move || {
         let result = web.run(&command);
         if let Err(e) = &result {
             log::debug!("{} failed: {e}", command.name());
@@ -391,9 +391,6 @@ fn ask_web(
         }
         reply_all(replies, result);
     });
-    if let Err(e) = spawned {
-        log::error!("could not start a data thread: {e}");
-    }
 }
 
 fn reply_all(replies: Vec<oneshot::Sender<Answer>>, answer: Answer) {
