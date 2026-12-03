@@ -28,6 +28,7 @@ use super::{
     import,
     model::{EngineError, ErrorCode, Health, Player},
     paths::Paths,
+    web::Web,
 };
 
 /// What a command answers: the bridge's JSON, or why not.
@@ -73,6 +74,8 @@ pub enum Request {
 #[derive(Clone)]
 pub struct Session {
     requests: mpsc::Sender<Request>,
+    /// Answers data itself once the player has signed a request.
+    web: Option<Arc<Web>>,
 }
 
 impl Session {
@@ -81,6 +84,8 @@ impl Session {
         let (requests, queue) = mpsc::channel();
         let (out, state) = watch::channel(Snapshot::default());
         let me = requests.clone();
+        let web = Arc::new(Web::new(Some(paths.queries())));
+        let runner_web = web.clone();
         let thread = std::thread::Builder::new()
             .name("spotish-session".into())
             .spawn(move || {
@@ -92,11 +97,12 @@ impl Session {
                     bridge: bridge::BUNDLED.to_owned(),
                     backoff: Backoff::default(),
                     next_token: 1,
+                    web: Some(runner_web),
                 }
                 .run()
             })
             .expect("the session thread starts");
-        (Session { requests }, state, thread)
+        (Session { requests, web: Some(web) }, state, thread)
     }
 
     /// A session that answers from `answer` with no browser (tests, and
@@ -130,12 +136,21 @@ impl Session {
                 }
             })
             .expect("the session thread starts");
-        (Session { requests }, state, thread)
+        (Session { requests, web: None }, state, thread)
     }
 
-    /// Runs `command` in the bridge; the receiver hears its answer.
+    /// Runs `command`: data from Spotify directly once the player has
+    /// signed a request (on a thread of its own), everything else, and data
+    /// before then, in the bridge. The receiver hears its answer.
     pub fn command(&self, command: Command) -> oneshot::Receiver<Answer> {
         let (reply, answer) = oneshot::channel();
+        if let Some(web) = &self.web
+            && Web::answers(&command)
+            && web.has_auth()
+        {
+            ask_web(web.clone(), command, vec![reply]);
+            return answer;
+        }
         if let Err(mpsc::SendError(Request::Command { reply, .. })) =
             self.requests.send(Request::Command { command, reply })
         {
@@ -259,6 +274,9 @@ struct Live {
     waiting_ready: Vec<InFlight>,
     /// Commands whose page navigated under them, to retry once in the next.
     waiting_context: Vec<InFlight>,
+    /// Data for Spotify directly, asked for before the player signed a
+    /// request.
+    waiting_auth: Vec<InFlight>,
     slots: HashMap<Coalesce, Slot>,
     cookie_check: Option<Instant>,
     last_cookie_check: Option<Instant>,
@@ -281,6 +299,7 @@ impl Live {
             inflight: HashMap::new(),
             waiting_ready: Vec::new(),
             waiting_context: Vec::new(),
+            waiting_auth: Vec::new(),
             slots: HashMap::new(),
             cookie_check: None,
             last_cookie_check: None,
@@ -300,7 +319,8 @@ impl Live {
             .drain()
             .map(|(_, f)| f)
             .chain(self.waiting_ready.drain(..))
-            .chain(self.waiting_context.drain(..));
+            .chain(self.waiting_context.drain(..))
+            .chain(self.waiting_auth.drain(..));
         for f in waiting {
             reply_all(f.replies, Err(error.clone()));
         }
@@ -309,6 +329,21 @@ impl Live {
                 reply_all(replies, Err(error.clone()));
             }
         }
+    }
+}
+
+/// Answers `command` from Spotify directly, on a thread of its own.
+fn ask_web(web: Arc<Web>, command: Command, replies: Vec<oneshot::Sender<Answer>>) {
+    log::debug!("web: {}", command.name());
+    let spawned = std::thread::Builder::new().name("spotish-data".into()).spawn(move || {
+        let result = web.run(&command);
+        if let Err(e) = &result {
+            log::debug!("{} failed: {e}", command.name());
+        }
+        reply_all(replies, result);
+    });
+    if let Err(e) = spawned {
+        log::error!("could not start a data thread: {e}");
     }
 }
 
@@ -335,6 +370,7 @@ struct Runner {
     bridge: String,
     backoff: Backoff,
     next_token: u64,
+    web: Option<Arc<Web>>,
 }
 
 impl Runner {
@@ -664,6 +700,9 @@ impl Runner {
                     );
                     // Never import the old login again.
                     import::settle(&self.paths, "signed out");
+                    if let Some(web) = &self.web {
+                        web.clear_auth();
+                    }
                     Runner::close(live, browser);
                     self.signed_in(Some(false));
                     self.out.send_modify(|s| s.player = Player::default());
@@ -805,6 +844,18 @@ impl Runner {
     }
 
     fn command(&mut self, live: &mut Live, command: Command, reply: oneshot::Sender<Answer>) {
+        // Data waits for the player's headers, then goes to Spotify directly.
+        if let Some(web) = &self.web
+            && Web::answers(&command)
+        {
+            if web.has_auth() {
+                ask_web(web.clone(), command, vec![reply]);
+            } else {
+                let deadline = Instant::now() + command.timeout();
+                live.waiting_auth.push(InFlight { command, replies: vec![reply], retried: false, deadline });
+            }
+            return;
+        }
         if !live.ready {
             if command.is_data() {
                 let deadline = Instant::now() + command.timeout();
@@ -884,6 +935,14 @@ impl Runner {
         for f in overdue {
             reply_all(f.replies, Err(EngineError::new(ErrorCode::NotReady, "the player did not load in time")));
         }
+        let (overdue, kept): (Vec<_>, Vec<_>) = live.waiting_auth.drain(..).partition(|f| f.deadline <= now);
+        live.waiting_auth = kept;
+        for f in overdue {
+            reply_all(
+                f.replies,
+                Err(EngineError::new(ErrorCode::NotReady, "the player did not sign its requests in time")),
+            );
+        }
         let (overdue, kept): (Vec<_>, Vec<_>) = live.waiting_context.drain(..).partition(|f| f.deadline <= now);
         live.waiting_context = kept;
         for f in overdue {
@@ -938,7 +997,17 @@ impl Runner {
                             changed
                         });
                     }
-                    Ok(Message::Auth) => self.out.send_modify(|s| s.auth += 1),
+                    Ok(Message::Auth(auth)) => {
+                        if let Some(web) = &self.web {
+                            web.set_auth(*auth);
+                            if web.has_auth() {
+                                for f in live.waiting_auth.drain(..) {
+                                    ask_web(web.clone(), f.command, f.replies);
+                                }
+                            }
+                        }
+                        self.out.send_modify(|s| s.auth += 1);
+                    }
                     Err(Unread::Version(v)) => {
                         if !live.version_warned {
                             live.version_warned = true;
@@ -1193,6 +1262,7 @@ mod tests {
                 bridge: String::new(),
                 backoff: Backoff::default(),
                 next_token: 1,
+                web: None,
             };
             let page = Page { session: "S".into(), target: "T".into(), script: None };
             let live = Live::new(Arc::new(cdp), page, true);

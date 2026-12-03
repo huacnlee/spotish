@@ -6,7 +6,10 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::model::{EngineError, ErrorCode, Player, Repeat};
+use super::{
+    model::{EngineError, ErrorCode, Player, Repeat},
+    web::Auth,
+};
 
 /// The protocol version this engine speaks.
 pub const VERSION: u64 = 1;
@@ -21,8 +24,9 @@ pub enum Message {
     Ready,
     /// The player's state changed.
     State(Box<Player>),
-    /// The player signed its requests with a new token.
-    Auth,
+    /// The player signed its requests with a new token: what to sign the
+    /// engine's own with (empty from a bridge that does not say).
+    Auth(Box<Auth>),
 }
 
 /// Why a message was not understood.
@@ -57,6 +61,8 @@ struct Envelope {
     kind: String,
     #[serde(default)]
     state: Value,
+    #[serde(default)]
+    auth: Value,
 }
 
 /// Reads one `spotishEvent` payload.
@@ -67,7 +73,10 @@ pub fn parse_message(payload: &str) -> Result<Message, Unread> {
     }
     match envelope.kind.as_str() {
         "ready" => Ok(Message::Ready),
-        "auth" => Ok(Message::Auth),
+        "auth" if envelope.auth.is_null() => Ok(Message::Auth(Box::default())),
+        "auth" => serde_json::from_value::<Auth>(envelope.auth)
+            .map(|a| Message::Auth(Box::new(a)))
+            .map_err(|e| Unread::Shape { kind: "auth".into(), error: e.to_string() }),
         "state" => serde_json::from_value::<Player>(envelope.state)
             .map(|p| Message::State(Box::new(p)))
             .map_err(|e| Unread::Shape { kind: "state".into(), error: e.to_string() }),
@@ -296,7 +305,17 @@ mod tests {
     #[test]
     fn reads_ready_and_auth() {
         assert_eq!(parse_message(r#"{"v":1,"type":"ready"}"#), Ok(Message::Ready));
-        assert_eq!(parse_message(r#"{"v":1,"type":"auth"}"#), Ok(Message::Auth));
+        assert_eq!(parse_message(r#"{"v":1,"type":"auth"}"#), Ok(Message::Auth(Box::default())));
+        let Ok(Message::Auth(auth)) = parse_message(
+            r#"{"v":1,"type":"auth","auth":{"headers":{"authorization":"Bearer t"},"userAgent":"UA","timeZone":"Asia/Singapore","spT":"d","ops":{"home":"h"}}}"#,
+        ) else {
+            panic!("an auth")
+        };
+        assert_eq!(auth.headers["authorization"], "Bearer t");
+        assert_eq!(
+            (auth.time_zone.as_str(), auth.sp_t.as_str(), auth.ops["home"].as_str()),
+            ("Asia/Singapore", "d", "h")
+        );
     }
 
     #[test]

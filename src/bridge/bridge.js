@@ -37,7 +37,7 @@
   "use strict";
 
   const PROTOCOL = 1;
-  const REVISION = 9;
+  const REVISION = 10;
   // Liked Songs' cover: the library reports it; the tracks query does not.
   const LIKED_IMAGE = "https://misc.scdn.co/liked-songs/liked-songs-640.png";
   let likedImage = "";
@@ -597,6 +597,16 @@
       else Object.keys(headers).forEach((k) => (out[k.toLowerCase()] = headers[k]));
       return out;
     };
+    // What the engine needs to ask Spotify itself, as the player does: its
+    // signed headers, the page's identity and the query hashes known so far.
+    const authOf = (headers) => {
+      let timeZone = "";
+      try {
+        timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      } catch (_) {}
+      const spT = (String(doc.cookie || "").match(/(?:^|; )sp_t=([^;]*)/) || [])[1] || "";
+      return { headers, userAgent: (win.navigator && win.navigator.userAgent) || "", timeZone, spT, ops: Object.assign({}, shared.ops) };
+    };
     const hashes = createHashCache({
       now,
       ops: shared.ops,
@@ -632,13 +642,13 @@
       KEEP.forEach((k) => headers[k] && (kept[k] = headers[k]));
       const changed = !shared.headers || shared.headers.authorization !== kept.authorization;
       shared.headers = kept;
-      if (changed) post(envelope("auth"));
       const body = init && typeof init.body === "string" ? JSON.parse(init.body) : null;
       const hash = body && body.extensions && body.extensions.persistedQuery && body.extensions.persistedQuery.sha256Hash;
       if (body && body.operationName && hash) {
         hashes.learn(body.operationName, hash);
         if (body.variables) shared.vars[body.operationName] = body.variables;
       }
+      if (changed) post(envelope("auth", { auth: authOf(kept) }));
     };
     // One wrapper of the page's fetch, shared by reinstalls (each swaps its
     // hook); dispose() restores the page's own when nothing wrapped it since.

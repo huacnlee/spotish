@@ -308,7 +308,9 @@ test("ready waits for the bar and auth; state carries at and premium null", asyn
   assert.equal(win.posted.length, 0, "no auth yet");
   await win.fetch("https://api-partner.spotify.com/pathfinder/v2/query", { headers: { Authorization: "Bearer x" }, body: "{}" });
   bridge.tick();
-  assert.deepEqual(win.posted[0], { v: 1, type: "auth" });
+  assert.equal(win.posted[0].type, "auth");
+  assert.equal(win.posted[0].auth.headers.authorization, "Bearer x");
+  assert.equal(typeof win.posted[0].auth.timeZone, "string");
   assert.deepEqual(win.posted[1], { v: 1, type: "ready" });
   const state = win.posted[2];
   assert.equal(state.v, 1);
@@ -322,7 +324,8 @@ test("ready waits for the bar and auth; state carries at and premium null", asyn
   await win.fetch("https://api-partner.spotify.com/pathfinder/v2/query", { headers: { Authorization: "Bearer x" }, body: "{}" });
   assert.equal(win.posted.length, 3, "same token: no auth");
   await win.fetch("https://api-partner.spotify.com/pathfinder/v2/query", { headers: { Authorization: "Bearer y" }, body: "{}" });
-  assert.deepEqual(win.posted[3], { v: 1, type: "auth" });
+  assert.equal(win.posted[3].type, "auth");
+  assert.equal(win.posted[3].auth.headers.authorization, "Bearer y");
 });
 
 test("controls refuse during ads and when missing or disabled", async () => {
@@ -415,7 +418,7 @@ test("hot swap: dispose, delete, install again posts ready again", async () => {
   assert.equal(win.posted.filter((m) => m.type === "ready").length, 2, "ready again (auth carried over)");
   // The new bridge learns through a fresh wrapper.
   await win.fetch("https://api-partner.spotify.com/pathfinder/v2/query", { headers: { Authorization: "Bearer z" }, body: "{}" });
-  assert.deepEqual(win.posted[win.posted.length - 1], { v: 1, type: "auth" });
+  assert.equal(win.posted[win.posted.length - 1].auth.headers.authorization, "Bearer z");
 });
 
 // --- Playing by identity ------------------------------------------------------
