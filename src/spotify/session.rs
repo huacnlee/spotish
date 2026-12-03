@@ -28,6 +28,7 @@ use super::{
     import,
     model::{EngineError, ErrorCode, Health, Player},
     paths::Paths,
+    web::Web,
 };
 
 /// What a command answers: the bridge's JSON, or why not.
@@ -73,6 +74,8 @@ pub enum Request {
 #[derive(Clone)]
 pub struct Session {
     requests: mpsc::Sender<Request>,
+    /// Answers data itself once the player has signed a request.
+    web: Option<Arc<Web>>,
 }
 
 impl Session {
@@ -81,6 +84,8 @@ impl Session {
         let (requests, queue) = mpsc::channel();
         let (out, state) = watch::channel(Snapshot::default());
         let me = requests.clone();
+        let web = Arc::new(Web::new(Some(paths.queries())));
+        let runner_web = web.clone();
         let thread = std::thread::Builder::new()
             .name("spotish-session".into())
             .spawn(move || {
@@ -92,11 +97,14 @@ impl Session {
                     bridge: bridge::BUNDLED.to_owned(),
                     backoff: Backoff::default(),
                     next_token: 1,
+                    web: Some(runner_web),
+                    waking: false,
+                    carry: Vec::new(),
                 }
                 .run()
             })
             .expect("the session thread starts");
-        (Session { requests }, state, thread)
+        (Session { requests, web: Some(web) }, state, thread)
     }
 
     /// A session that answers from `answer` with no browser (tests, and
@@ -130,12 +138,21 @@ impl Session {
                 }
             })
             .expect("the session thread starts");
-        (Session { requests }, state, thread)
+        (Session { requests, web: None }, state, thread)
     }
 
-    /// Runs `command` in the bridge; the receiver hears its answer.
+    /// Runs `command`: data from Spotify directly once the player has
+    /// signed a request (on a thread of its own), everything else, and data
+    /// before then, in the bridge. The receiver hears its answer.
     pub fn command(&self, command: Command) -> oneshot::Receiver<Answer> {
         let (reply, answer) = oneshot::channel();
+        if let Some(web) = &self.web
+            && Web::answers(&command)
+            && web.has_auth()
+        {
+            ask_web(web.clone(), command, vec![reply], Some(self.requests.clone()));
+            return answer;
+        }
         if let Err(mpsc::SendError(Request::Command { reply, .. })) =
             self.requests.send(Request::Command { command, reply })
         {
@@ -220,6 +237,9 @@ enum Next {
         permanent: bool,
         delay: Duration,
     },
+    /// The browser is closed while nothing plays; it starts again when
+    /// something needs it.
+    Idle,
     /// Ends the thread, acknowledging a shutdown.
     Exit(Option<mpsc::Sender<()>>),
 }
@@ -259,6 +279,21 @@ struct Live {
     waiting_ready: Vec<InFlight>,
     /// Commands whose page navigated under them, to retry once in the next.
     waiting_context: Vec<InFlight>,
+    /// Data for Spotify directly, asked for before the player signed a
+    /// request.
+    waiting_auth: Vec<InFlight>,
+    /// Since when nothing has played and no control was used.
+    quiet_since: Instant,
+    /// Until when a control the page refuses is tried again: a page the
+    /// browser just started again for it enables its buttons a moment after
+    /// it is ready.
+    patient_until: Option<Instant>,
+    /// Controls to try again, and when.
+    later: Vec<(Instant, InFlight)>,
+    /// Until when controls wait after the page is ready: a page the browser
+    /// just started again restores the last track a moment later, and a
+    /// control before that does nothing.
+    hold_until: Option<Instant>,
     slots: HashMap<Coalesce, Slot>,
     cookie_check: Option<Instant>,
     last_cookie_check: Option<Instant>,
@@ -281,6 +316,11 @@ impl Live {
             inflight: HashMap::new(),
             waiting_ready: Vec::new(),
             waiting_context: Vec::new(),
+            waiting_auth: Vec::new(),
+            quiet_since: Instant::now(),
+            patient_until: None,
+            later: Vec::new(),
+            hold_until: None,
             slots: HashMap::new(),
             cookie_check: None,
             last_cookie_check: None,
@@ -293,6 +333,11 @@ impl Live {
         }
     }
 
+    /// Whether controls wait for a woken page to restore its track.
+    fn holding(&self) -> bool {
+        self.hold_until.is_some_and(|until| Instant::now() < until)
+    }
+
     /// Answers everything waiting with `error`.
     fn fail_all(&mut self, error: &EngineError) {
         let waiting = self
@@ -300,7 +345,9 @@ impl Live {
             .drain()
             .map(|(_, f)| f)
             .chain(self.waiting_ready.drain(..))
-            .chain(self.waiting_context.drain(..));
+            .chain(self.waiting_context.drain(..))
+            .chain(self.waiting_auth.drain(..))
+            .chain(self.later.drain(..).map(|(_, f)| f));
         for f in waiting {
             reply_all(f.replies, Err(error.clone()));
         }
@@ -312,12 +359,55 @@ impl Live {
     }
 }
 
+/// Answers `command` from Spotify directly, on one of the data threads. When
+/// Spotify turns the token down and `retry` is given, the token is
+/// forgotten and the command goes to the session instead, which gets the
+/// player to sign a new one.
+fn ask_web(
+    web: Arc<Web>,
+    command: Command,
+    replies: Vec<oneshot::Sender<Answer>>,
+    retry: Option<mpsc::Sender<Request>>,
+) {
+    log::debug!("web: {}", command.name());
+    super::web::spawn(move || {
+        let result = web.run(&command);
+        if let Err(e) = &result {
+            log::debug!("{} failed: {e}", command.name());
+            if let Some(retry) = retry
+                && e.message.starts_with("E_NO_AUTH")
+            {
+                log::info!("{}: the token was turned down; asking the player for a new one", command.name());
+                web.clear_auth();
+                for reply in replies {
+                    if let Err(mpsc::SendError(Request::Command { reply, .. })) =
+                        retry.send(Request::Command { command: command.clone(), reply })
+                    {
+                        let _ = reply.send(Err(EngineError::new(ErrorCode::Internal, "the engine has stopped")));
+                    }
+                }
+                return;
+            }
+        }
+        reply_all(replies, result);
+    });
+}
+
 fn reply_all(replies: Vec<oneshot::Sender<Answer>>, answer: Answer) {
     for reply in replies {
         let _ = reply.send(answer.clone());
     }
 }
 
+/// How long nothing may play before the browser is closed.
+const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
+/// How long what woke the browser may wait for it.
+const WAKE_WAIT: Duration = Duration::from_secs(45);
+/// How long controls wait after a woken page is ready.
+const WAKE_SETTLE: Duration = Duration::from_secs(3);
+/// How long after waking a refused control is tried again, and how often.
+const WAKE_PATIENCE: Duration = Duration::from_secs(10);
+const WAKE_RETRY: Duration = Duration::from_millis(500);
 /// How often the session cookie is checked.
 const COOKIE_EVERY: Duration = Duration::from_secs(8);
 /// How long a browser without Widevine may run before that is reported.
@@ -335,6 +425,12 @@ struct Runner {
     bridge: String,
     backoff: Backoff,
     next_token: u64,
+    web: Option<Arc<Web>>,
+    /// The browser is starting again for something asked while it was
+    /// closed: the app stays ready meanwhile.
+    waking: bool,
+    /// What woke it, for the new page.
+    carry: Vec<InFlight>,
 }
 
 impl Runner {
@@ -344,6 +440,7 @@ impl Runner {
             next = match next {
                 Next::Player => self.player(),
                 Next::SignIn => self.sign_in(),
+                Next::Idle => self.idle(),
                 Next::Wait { error, permanent, delay } => self.wait(error, permanent, delay),
                 Next::Exit(ack) => {
                     log::info!("session: ended");
@@ -374,6 +471,10 @@ impl Runner {
 
     fn failed(&mut self, failure: StartError) -> Next {
         log::error!("the player did not start: {}", failure.error);
+        self.waking = false;
+        for f in self.carry.drain(..) {
+            reply_all(f.replies, Err(failure.error.clone()));
+        }
         if failure.permanent {
             Next::Wait { error: failure.error, permanent: true, delay: Duration::from_secs(30) }
         } else {
@@ -547,7 +648,9 @@ impl Runner {
         chrome::adopt_widevine(&profile);
         let widevine_at_start = chrome::has_widevine(&profile) || chrome::bundles_widevine(&binary);
         log::info!("player: starting {} (headless)", binary.display());
-        self.health(Health::starting());
+        if !self.waking {
+            self.health(Health::starting());
+        }
         let (events, heard) = mpsc::channel();
         let (mut browser, cdp) = match Browser::start_headless(&binary, &self.paths, events) {
             Ok(started) => started,
@@ -558,10 +661,18 @@ impl Runner {
             Err(failure) => return self.failed(failure),
         };
         let mut live = Live::new(cdp, page, widevine_at_start);
+        for f in self.carry.drain(..) {
+            if Web::answers(&f.command) {
+                live.waiting_auth.push(f);
+            } else {
+                live.waiting_ready.push(f);
+            }
+        }
         let next = self.run_player(&mut live, &heard, &mut browser);
         let why = match &next {
             Next::SignIn => EngineError::new(ErrorCode::NotReady, "signing in"),
             Next::Exit(_) => EngineError::new(ErrorCode::NotReady, "the engine is stopping"),
+            Next::Idle => EngineError::new(ErrorCode::NotReady, "the player is closing"),
             _ => EngineError::new(ErrorCode::NotReady, "the player is restarting"),
         };
         live.fail_all(&why);
@@ -664,6 +775,9 @@ impl Runner {
                     );
                     // Never import the old login again.
                     import::settle(&self.paths, "signed out");
+                    if let Some(web) = &self.web {
+                        web.clear_auth();
+                    }
                     Runner::close(live, browser);
                     self.signed_in(Some(false));
                     self.out.send_modify(|s| s.player = Player::default());
@@ -699,6 +813,15 @@ impl Runner {
 
             live.cdp.expire();
             self.expire_waiting(live);
+            if live.ready && !live.holding() && !live.waiting_ready.is_empty() {
+                self.resume(live);
+            }
+            let now = Instant::now();
+            let (due, kept): (Vec<_>, Vec<_>) = live.later.drain(..).partition(|(at, _)| *at <= now);
+            live.later = kept;
+            for (_, f) in due {
+                self.issue(live, f.command, f.replies, f.retried);
+            }
 
             if let Some(status) = browser.exited() {
                 log::warn!("the player browser exited ({status}); starting it again");
@@ -714,6 +837,12 @@ impl Runner {
                 && since.elapsed() >= Duration::from_secs(60)
             {
                 self.backoff.reset();
+            }
+
+            if self.may_rest(live) {
+                log::info!("player: nothing has played for {IDLE_AFTER:?}; closing the browser until it is needed");
+                Runner::close(live, browser);
+                return Next::Idle;
             }
 
             let due = live.last_cookie_check.is_none_or(|at| at.elapsed() >= COOKIE_EVERY);
@@ -743,6 +872,59 @@ impl Runner {
                         "The browser has no Widevine component, so Spotify cannot play. Install Google Chrome, or open Spotify once in your Chromium so it downloads Widevine.",
                     )));
                 }
+            }
+        }
+    }
+
+    /// Whether the browser may close: nothing has played or been asked of
+    /// it for `IDLE_AFTER`, nothing waits for it, it has Widevine (it would
+    /// otherwise be downloading it), and data can be asked for without it.
+    fn may_rest(&self, live: &Live) -> bool {
+        live.ready
+            && !live.playing
+            && live.quiet_since.elapsed() >= IDLE_AFTER
+            && live.widevine_at_start
+            && live.inflight.is_empty()
+            && live.waiting_ready.is_empty()
+            && live.waiting_context.is_empty()
+            && live.waiting_auth.is_empty()
+            && live.later.is_empty()
+            && live.slots.values().all(|s| !s.busy)
+            && self.web.as_ref().is_some_and(|w| w.has_auth())
+    }
+
+    /// The browser is closed while nothing plays. Data comes from Spotify
+    /// directly while the player's token is good; anything else (a control,
+    /// data once the token is old) starts the browser again, the app staying
+    /// ready meanwhile.
+    fn idle(&mut self) -> Next {
+        loop {
+            match self.queue.recv_timeout(Duration::from_millis(500)) {
+                Ok(Request::Command { command, reply }) => {
+                    let direct = Web::answers(&command) || matches!(command, Command::Colors(_));
+                    if let Some(web) = self.web.as_ref().filter(|w| direct && w.has_auth()) {
+                        ask_web(web.clone(), command, vec![reply], None);
+                        continue;
+                    }
+                    log::info!("player: {} starts the browser again", command.name());
+                    let deadline = Instant::now() + WAKE_WAIT;
+                    self.carry.push(InFlight { command, replies: vec![reply], retried: false, deadline });
+                    self.waking = true;
+                    return Next::Player;
+                }
+                Ok(Request::SignIn) => return Next::SignIn,
+                Ok(Request::SignOut) => {
+                    if let Some(web) = &self.web {
+                        web.clear_auth();
+                    }
+                    self.sign_out_offline();
+                    return Next::Player;
+                }
+                Ok(Request::SetBridge(source)) => self.bridge = source,
+                Ok(Request::Shutdown(ack)) => return Next::Exit(Some(ack)),
+                Ok(Request::Retry | Request::CancelSignIn | Request::Evaluated { .. } | Request::Cookies(_)) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Next::Exit(None),
             }
         }
     }
@@ -805,9 +987,29 @@ impl Runner {
     }
 
     fn command(&mut self, live: &mut Live, command: Command, reply: oneshot::Sender<Answer>) {
-        if !live.ready {
-            if command.is_data() {
+        // Data waits for the player's headers, then goes to Spotify directly.
+        if let Some(web) = &self.web
+            && Web::answers(&command)
+        {
+            if web.has_auth() {
+                ask_web(web.clone(), command, vec![reply], None);
+            } else {
                 let deadline = Instant::now() + command.timeout();
+                live.waiting_auth.push(InFlight { command, replies: vec![reply], retried: false, deadline });
+            }
+            return;
+        }
+        live.quiet_since = Instant::now();
+        if live.ready && live.holding() {
+            let deadline = Instant::now() + WAKE_WAIT;
+            live.waiting_ready.push(InFlight { command, replies: vec![reply], retried: false, deadline });
+            return;
+        }
+        if !live.ready {
+            // While the browser wakes, controls wait for it too.
+            if command.is_data() || self.waking {
+                let wait = if self.waking { WAKE_WAIT } else { command.timeout() };
+                let deadline = Instant::now() + wait;
                 live.waiting_ready.push(InFlight { command, replies: vec![reply], retried: false, deadline });
             } else {
                 let _ = reply.send(Err(EngineError::new(ErrorCode::NotReady, "the player is still loading")));
@@ -862,6 +1064,14 @@ impl Runner {
                 Err(EngineError::new(ErrorCode::NotReady, format!("the page reloaded: {text}")))
             }
         };
+        if let Err(e) = &answer
+            && e.code == ErrorCode::Disabled
+            && live.patient_until.is_some_and(|until| Instant::now() < until)
+        {
+            log::debug!("{} refused by a page still waking; trying again", f.command.name());
+            live.later.push((Instant::now() + WAKE_RETRY, f));
+            return;
+        }
         if let Err(e) = &answer {
             log::debug!("{} failed: {e}", f.command.name());
         }
@@ -884,6 +1094,14 @@ impl Runner {
         for f in overdue {
             reply_all(f.replies, Err(EngineError::new(ErrorCode::NotReady, "the player did not load in time")));
         }
+        let (overdue, kept): (Vec<_>, Vec<_>) = live.waiting_auth.drain(..).partition(|f| f.deadline <= now);
+        live.waiting_auth = kept;
+        for f in overdue {
+            reply_all(
+                f.replies,
+                Err(EngineError::new(ErrorCode::NotReady, "the player did not sign its requests in time")),
+            );
+        }
         let (overdue, kept): (Vec<_>, Vec<_>) = live.waiting_context.drain(..).partition(|f| f.deadline <= now);
         live.waiting_context = kept;
         for f in overdue {
@@ -904,7 +1122,7 @@ impl Runner {
         for f in waiting {
             self.issue(live, f.command, f.replies, true);
         }
-        if live.ready {
+        if live.ready && !live.holding() {
             let waiting = std::mem::take(&mut live.waiting_ready);
             for f in waiting {
                 // Merged controls never wait for readiness; data never merges.
@@ -926,11 +1144,19 @@ impl Runner {
                             live.ready_since = Some(Instant::now());
                             self.health(Health::ready());
                             live.last_cookie_check = None;
+                            if self.waking {
+                                live.hold_until = Some(Instant::now() + WAKE_SETTLE);
+                                live.patient_until = Some(Instant::now() + WAKE_SETTLE + WAKE_PATIENCE);
+                            }
+                            self.waking = false;
                         }
                         self.resume(live);
                     }
                     Ok(Message::State(state)) => {
                         live.playing = state.playing;
+                        if state.playing {
+                            live.quiet_since = Instant::now();
+                        }
                         let state = *state;
                         self.out.send_if_modified(|s| {
                             let changed = s.player != state;
@@ -938,7 +1164,26 @@ impl Runner {
                             changed
                         });
                     }
-                    Ok(Message::Auth) => self.out.send_modify(|s| s.auth += 1),
+                    Ok(Message::Auth(auth)) => {
+                        // Data that failed may load now: only when requests
+                        // could not be signed before (a new token of a page
+                        // that already signed its requests changes nothing).
+                        let fresh = match &self.web {
+                            Some(web) => {
+                                let fresh = web.set_auth(*auth);
+                                if web.has_auth() {
+                                    for f in live.waiting_auth.drain(..) {
+                                        ask_web(web.clone(), f.command, f.replies, None);
+                                    }
+                                }
+                                fresh
+                            }
+                            None => true,
+                        };
+                        if fresh {
+                            self.out.send_modify(|s| s.auth += 1);
+                        }
+                    }
                     Err(Unread::Version(v)) => {
                         if !live.version_warned {
                             live.version_warned = true;
@@ -1193,6 +1438,9 @@ mod tests {
                 bridge: String::new(),
                 backoff: Backoff::default(),
                 next_token: 1,
+                web: None,
+                waking: false,
+                carry: Vec::new(),
             };
             let page = Page { session: "S".into(), target: "T".into(), script: None };
             let live = Live::new(Arc::new(cdp), page, true);
@@ -1266,6 +1514,84 @@ mod tests {
         assert!(arg_of(&sent).contains(r#".call("home", [])"#));
         rig.answer(&sent["id"], json!({ "result": { "result": { "type": "object", "value": { "greeting": "Hi" } } } }));
         assert_eq!(home.try_recv().unwrap(), Ok(json!({ "greeting": "Hi" })));
+    }
+
+    fn signed(token: &str) -> crate::spotify::web::Auth {
+        crate::spotify::web::Auth {
+            headers: [("authorization".to_owned(), token.to_owned())].into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn data_waits_for_the_players_headers_and_a_new_token_reloads_nothing() {
+        let mut rig = Rig::new();
+        rig.runner.web = Some(Arc::new(Web::new(None)));
+        let mut home = rig.command(Command::Home);
+        assert_eq!(rig.live.waiting_auth.len(), 1);
+        assert!(rig.nothing_sent(), "data never goes to the page");
+        assert!(home.try_recv().is_err(), "it waits");
+        // A bridge that does not say how it signs keeps it waiting.
+        rig.post(r#"{"v":1,"type":"auth"}"#);
+        assert_eq!(rig.live.waiting_auth.len(), 1);
+        rig.live.waiting_auth[0].deadline = Instant::now();
+        rig.runner.expire_waiting(&mut rig.live);
+        assert_eq!(home.try_recv().unwrap().unwrap_err().code, ErrorCode::NotReady);
+        // Signed: data may load; a later token changes nothing for the app.
+        let auth = rig.state.borrow().auth;
+        rig.post(r#"{"v":1,"type":"auth","auth":{"headers":{"authorization":"Bearer 1"}}}"#);
+        assert_eq!(rig.state.borrow().auth, auth + 1);
+        rig.post(r#"{"v":1,"type":"auth","auth":{"headers":{"authorization":"Bearer 2"}}}"#);
+        assert_eq!(rig.state.borrow().auth, auth + 1);
+    }
+
+    #[test]
+    fn the_browser_rests_only_when_nothing_plays_or_waits() {
+        let mut rig = Rig::new();
+        let web = Arc::new(Web::new(None));
+        rig.runner.web = Some(web.clone());
+        rig.live.ready = true;
+        assert!(!rig.runner.may_rest(&rig.live), "just started");
+        rig.live.quiet_since = Instant::now() - IDLE_AFTER - Duration::from_secs(1);
+        assert!(!rig.runner.may_rest(&rig.live), "data could not load without it");
+        web.set_auth(signed("Bearer 1"));
+        assert!(rig.runner.may_rest(&rig.live));
+        rig.live.playing = true;
+        assert!(!rig.runner.may_rest(&rig.live), "playing");
+        rig.live.playing = false;
+        rig.live.widevine_at_start = false;
+        assert!(!rig.runner.may_rest(&rig.live), "downloading Widevine");
+        rig.live.widevine_at_start = true;
+        let _toggle = rig.command(Command::Toggle);
+        assert!(!rig.runner.may_rest(&rig.live), "a control was just used");
+    }
+
+    #[test]
+    fn a_control_wakes_the_browser_and_the_app_stays_ready() {
+        let mut rig = Rig::new();
+        rig.runner.web = Some(Arc::new(Web::new(None)));
+        rig.runner.health(Health::ready());
+        let (reply, mut answer) = oneshot::channel();
+        rig.runner.me.send(Request::Command { command: Command::Toggle, reply }).unwrap();
+        assert!(matches!(rig.runner.idle(), Next::Player));
+        assert!(rig.runner.waking);
+        assert_eq!(rig.runner.carry.len(), 1);
+        // A failed start answers what woke it.
+        let _ = rig.runner.failed(StartError::transient("no"));
+        assert!(!rig.runner.waking && rig.runner.carry.is_empty());
+        assert!(answer.try_recv().unwrap().is_err());
+        // While it wakes, controls wait for the page instead of failing,
+        // and a moment more once it is ready, while it restores its track.
+        rig.runner.waking = true;
+        let mut play = rig.command(Command::Play);
+        assert_eq!(rig.live.waiting_ready.len(), 1);
+        rig.post(r#"{"v":1,"type":"ready"}"#);
+        assert!(rig.live.ready && rig.live.holding() && !rig.runner.waking);
+        let mut next = rig.command(Command::Next);
+        assert_eq!(rig.live.waiting_ready.len(), 2);
+        assert!(rig.nothing_sent());
+        assert!(play.try_recv().is_err() && next.try_recv().is_err());
+        assert_eq!(rig.state.borrow().health.status, Health::ready().status, "the app stayed ready");
     }
 
     #[test]

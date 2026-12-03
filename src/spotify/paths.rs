@@ -36,6 +36,11 @@ impl Paths {
         self.data.join("browser")
     }
 
+    /// The query hashes kept across runs (see `web`).
+    pub fn queries(&self) -> PathBuf {
+        self.data.join("queries.json")
+    }
+
     /// The directory of the app's logs.
     pub fn logs(&self) -> PathBuf {
         self.data.join("logs")
