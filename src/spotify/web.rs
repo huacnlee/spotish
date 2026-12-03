@@ -40,6 +40,9 @@ const RESCAN_EVERY: Duration = Duration::from_secs(10 * 60);
 const PAGE_BATCH: usize = 4;
 /// At most this many entries of one list are read.
 const MAX_ENTRIES: usize = 20_000;
+/// How long the player's token is used after it last signed a request. Its
+/// tokens last an hour; past this the player is asked for a new one.
+const TOKEN_FRESH: Duration = Duration::from_secs(40 * 60);
 
 /// What the player signs its requests with, as the bridge reads it.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -67,7 +70,8 @@ impl Auth {
 /// Spotify's data, asked for directly. Shared by the session's threads.
 pub struct Web {
     agent: ureq::Agent,
-    auth: RwLock<Option<Arc<Auth>>>,
+    /// The player's headers, and when they were last seen.
+    auth: RwLock<Option<(Arc<Auth>, Instant)>>,
     hashes: Mutex<Hashes>,
     /// One scan of the scripts at a time.
     scanning: Mutex<()>,
@@ -124,7 +128,8 @@ impl Web {
         )
     }
 
-    /// Takes the player's headers; returns whether its token changed.
+    /// Takes the player's headers; returns whether requests could not be
+    /// signed until now (so data that failed may load now).
     pub fn set_auth(&self, auth: Auth) -> bool {
         let learned: Vec<(String, String)> = auth
             .ops
@@ -147,20 +152,20 @@ impl Web {
                 self.save(&hashes.ops);
             }
         }
-        let mut slot = self.auth.write().unwrap();
-        let changed = slot.as_ref().is_none_or(|a| a.token() != auth.token());
-        *slot = Some(Arc::new(Auth { ops: HashMap::new(), ..auth }));
-        changed
+        let before = self.has_auth();
+        *self.auth.write().unwrap() = Some((Arc::new(Auth { ops: HashMap::new(), ..auth }), Instant::now()));
+        !before && self.has_auth()
     }
 
-    /// Forgets the player's headers (signed out).
+    /// Forgets the player's headers (signed out, or turned down).
     pub fn clear_auth(&self) {
         *self.auth.write().unwrap() = None;
     }
 
-    /// Whether requests can be signed now.
+    /// Whether requests can be signed now: the player has signed one with a
+    /// token that should still be good.
     pub fn has_auth(&self) -> bool {
-        self.auth.read().unwrap().as_ref().is_some_and(|a| !a.token().is_empty())
+        self.auth.read().unwrap().as_ref().is_some_and(|(a, at)| !a.token().is_empty() && at.elapsed() < TOKEN_FRESH)
     }
 
     /// Answers a data command with the JSON the bridge would have answered.
@@ -169,7 +174,8 @@ impl Web {
             .auth
             .read()
             .unwrap()
-            .clone()
+            .as_ref()
+            .map(|(a, _)| a.clone())
             .ok_or_else(|| fail("E_NO_AUTH", "the player has not signed its requests yet"))?;
         let ask = Ask { web: self, auth: &auth };
         match command {
@@ -182,6 +188,7 @@ impl Web {
             Command::Library => ask.library(),
             Command::Me => ask.me(),
             Command::Lyrics(uri) => ask.lyrics(uri),
+            Command::Colors(url) => ask.colors(url),
             other => Err(EngineError::new(ErrorCode::Internal, format!("{} is the bridge's", other.name()))),
         }
     }
@@ -561,6 +568,19 @@ impl Ask<'_> {
             "releases": [],
             "total": count,
         }))
+    }
+
+    /// A cover's colour as Spotify extracted it, for when the page that
+    /// also samples its palette is not running.
+    fn colors(&self, image_url: &str) -> Result<Value, EngineError> {
+        if image_url.is_empty() {
+            return Ok(json!({ "hex": "", "palette": [] }));
+        }
+        let data = self.gql("fetchExtractedColors", json!({ "imageUris": [image_url] }))?;
+        let c = &data["extractedColors"][0];
+        let hex = non_empty(str_of(&c["colorDark"], "hex"), str_of(&c["colorRaw"], "hex"));
+        let palette: Vec<&str> = if hex.is_empty() { vec![] } else { vec![hex] };
+        Ok(json!({ "hex": hex, "palette": palette }))
     }
 
     fn lyrics(&self, track_uri: &str) -> Result<Value, EngineError> {
@@ -1254,8 +1274,8 @@ mod tests {
             ops: [("home".to_owned(), h.clone()), ("bad op".to_owned(), h.clone())].into(),
             ..Auth::default()
         };
-        assert!(web.set_auth(auth.clone()));
-        assert!(!web.set_auth(auth), "same token");
+        assert!(web.set_auth(auth.clone()), "requests can be signed now");
+        assert!(!web.set_auth(auth), "they could before");
         assert!(web.has_auth());
         assert_eq!(web.known("home"), Some(h));
         assert_eq!(web.known("bad op"), None);
