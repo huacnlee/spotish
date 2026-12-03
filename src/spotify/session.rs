@@ -469,6 +469,19 @@ impl Runner {
         });
     }
 
+    /// Answers "signed in?" from the profile's cookie database while it is
+    /// still unknown: the player's cookie check never runs while the browser
+    /// cannot start (none installed, the profile in use, a crash loop), and
+    /// the app would otherwise offer no way to sign in. The player's own
+    /// check corrects it once the browser runs.
+    fn guess_signed_in(&self) {
+        if self.out.borrow().signed_in.is_none() {
+            let has_cookie = import::session_cookie_stamp(&self.paths.profile()).is_some();
+            log::info!("signed-in state unknown; the profile says {has_cookie}");
+            self.signed_in(Some(has_cookie));
+        }
+    }
+
     fn failed(&mut self, failure: StartError) -> Next {
         log::error!("the player did not start: {}", failure.error);
         self.waking = false;
@@ -511,6 +524,7 @@ impl Runner {
 
     fn wait(&mut self, error: EngineError, permanent: bool, delay: Duration) -> Next {
         self.health(Health::failed(error.clone()));
+        self.guess_signed_in();
         let until = Instant::now() + delay;
         let mut checked = Instant::now();
         loop {
@@ -1641,6 +1655,35 @@ mod tests {
         // A second loss is not retried.
         rig.answer(&again["id"], json!({ "error": { "message": "Execution context was destroyed." } }));
         assert_eq!(toggle.try_recv().unwrap().unwrap_err().code, ErrorCode::NotReady);
+    }
+
+    #[test]
+    fn an_unknown_sign_in_is_read_from_the_profile() {
+        let mut rig = Rig::new();
+        let data = std::env::temp_dir().join(format!("spotish-guess-signed-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        rig.runner.paths = Paths::at(&data);
+        // No profile yet (a first run whose browser never started): out.
+        assert_eq!(rig.state.borrow().signed_in, None);
+        rig.runner.guess_signed_in();
+        assert_eq!(rig.state.borrow().signed_in, Some(false));
+        // A known answer is the player's: the profile does not override it.
+        let db = rig.runner.paths.profile().join("Default/Network/Cookies");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, creation_utc INTEGER);
+                 INSERT INTO cookies VALUES ('.spotify.com', 'sp_dc', '', x'0102', 5);",
+            )
+            .unwrap();
+        rig.runner.guess_signed_in();
+        assert_eq!(rig.state.borrow().signed_in, Some(false));
+        // Unknown again, with a session cookie in the profile: in.
+        rig.runner.signed_in(None);
+        rig.runner.guess_signed_in();
+        assert_eq!(rig.state.borrow().signed_in, Some(true));
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
