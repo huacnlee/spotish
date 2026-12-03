@@ -42,6 +42,7 @@ import {
   toggleShuffle,
 } from "./src/state/player";
 import { openExternal } from "./src/state/links";
+import { signedIn, signIn } from "./src/state/session";
 import { sidebarCollapsed, toggleSidebar } from "./src/state/sidebar";
 
 /** How often a long-running app looks for updates again. */
@@ -72,6 +73,7 @@ function installPlatform() {
       const p = player();
       return {
         updates: !isDemo,
+        signedIn: signedIn() === true,
         sidebar: { shown: layout() === "desktop", collapsed: sidebarCollapsed() },
         controls: controlsEnabled(),
         track: hasTrack(),
@@ -88,6 +90,7 @@ function installPlatform() {
     {
       about: () => setAboutOpen(true),
       checkForUpdates: () => checkNow(true),
+      signIn,
       toggleSidebar,
       nowPlaying: () => setNowPlayingOpen(true),
       lyrics: openLyrics,

@@ -15,6 +15,7 @@ const item = (m: readonly Entry[], label: string) => items(m).find((i) => (i as 
 
 const STATE: MenuState = {
   updates: true,
+  signedIn: true,
   sidebar: { shown: true, collapsed: false },
   controls: true,
   track: true,
@@ -31,7 +32,7 @@ const STATE: MenuState = {
 function commands(calls: string[]): MenuCommands {
   const c = (name: string) => () => void calls.push(name);
   return {
-    about: c("about"), checkForUpdates: c("updates"), toggleSidebar: c("sidebar"), nowPlaying: c("nowPlaying"),
+    about: c("about"), checkForUpdates: c("updates"), signIn: c("signIn"), toggleSidebar: c("sidebar"), nowPlaying: c("nowPlaying"),
     lyrics: c("lyrics"), home: c("home"), search: c("search"), back: c("back"), forward: c("forward"),
     region: (r) => void calls.push(`region:${r}`), toggle: c("toggle"), next: c("next"), previous: c("previous"),
     toggleShuffle: c("shuffle"), cycleRepeat: c("repeat"), toggleMute: c("mute"), toggleLike: c("like"),
@@ -48,6 +49,15 @@ describe("application menu", () => {
     expect(roles("Edit")).toEqual(["undo", "redo", "---", "cut", "copy", "paste", "selectAll"]);
     expect(roles("Window")).toEqual(["minimize", "zoom", "---", "close"]);
     expect(roles("View").at(-1)).toBe("toggleFullScreen");
+  });
+
+  test("signed out, the app menu offers Log In", () => {
+    const calls: string[] = [];
+    const out = menu(appMenu({ ...STATE, signedIn: false }, commands(calls), "macos"), "Spotish");
+    const login = out.find((i) => !("type" in i) && i.label === "Log In…") as Item;
+    expect(login).toBeDefined();
+    login.onSelect?.();
+    expect(calls).toEqual(["signIn"]);
   });
 
   test("every key the app binds is an item with that keystroke, off the text fields", () => {

@@ -180,6 +180,13 @@ test("signed out, playing asks to log in", async () => {
   await app.waitFor("Log in to Spotify to play music.");
 });
 
+test("signed out, the user menu always offers Log in", async () => {
+  const app = await desktop({ signedIn: false });
+  await app.press("role:button[User menu: Spotish] >> nth=0");
+  await app.waitFor("role:menuitem[Log in]");
+  await app.press("role:menuitem[Log in]");
+});
+
 test("space plays and pauses, but types in the search field", async () => {
   const app = await desktop({ premium: true });
   await app.waitFor("Good evening, Ada");
