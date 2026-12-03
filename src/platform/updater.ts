@@ -53,6 +53,9 @@ export interface UpdateOptions {
   /** Shows `message` to the user, with a button running `action` when
    * given. */
   notify(message: string, action?: { label: string; run(): void }): void;
+  /** The user asked (Check for Updates…): also says when there is
+   * nothing newer, or the check failed. */
+  asked?: boolean;
 }
 
 /** What `checkForUpdates` uses of `nsh/updater` (tests pass their own). */
@@ -131,7 +134,10 @@ async function runCheck(state: State, opts: UpdateOptions, updater: Updater): Pr
     // `checkForUpdate` drops its download when it finds no update it can
     // install.
     if (!app?.canInstall) state.downloaded = undefined;
-    if (!app) return;
+    if (!app) {
+      if (opts.asked) opts.notify("Spotish is up to date.");
+      return;
+    }
     if (app.canInstall) {
       const same = state.downloaded?.version === app.version && state.downloaded.url === app.url;
       if (!same) {
@@ -157,6 +163,7 @@ async function runCheck(state: State, opts: UpdateOptions, updater: Updater): Pr
     });
   } catch (error) {
     console.warn("update check failed:", error);
+    if (opts.asked) opts.notify("Couldn't check for updates. Try again later.");
   }
 }
 

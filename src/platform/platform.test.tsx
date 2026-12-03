@@ -397,4 +397,16 @@ describe("updates", () => {
     await settle();
     expect(steps.slice(3)).toEqual(["restart into 9.12.0"]);
   });
+  test("a check the user asked for says when nothing is newer, or when it failed", async () => {
+    const steps: string[] = [];
+    const updater = fakeUpdater(null, steps);
+    const { opts } = recorder(steps);
+    await checkForUpdates(opts, updater);
+    expect(steps).toEqual(["check"]);
+    await checkForUpdates({ ...opts, asked: true }, updater);
+    expect(steps.slice(1)).toEqual(["check", "Spotish is up to date."]);
+    updater.source.check = () => Promise.reject(new Error("offline"));
+    await checkForUpdates({ ...opts, asked: true }, updater);
+    expect(steps.slice(3)).toEqual(["check", "Couldn't check for updates. Try again later."]);
+  });
 });

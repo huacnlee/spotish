@@ -11,11 +11,12 @@ import { NowPlayingSheet } from "./src/components/player/now-playing";
 import { Toaster } from "./src/components/ui/feedback";
 import { TitleBar } from "./src/components/ui/title-bar";
 import { AboutDialog, FirstRunSheet, ShortcutsDialog, SigningInDialog } from "./src/pages/dialogs";
-import { bindRegionKeys } from "./src/components/ui/regions";
+import { bindRegionKeys, focusRegion } from "./src/components/ui/regions";
 import { DesktopShell } from "./src/shells/desktop";
 import { PhoneShell } from "./src/shells/phone";
 import { TerminalShell } from "./src/shells/terminal";
-import { nav } from "./src/nav";
+import { back, canBack, canForward, forward, HOME, nav, SEARCH, switchTo } from "./src/nav";
+import { installAppMenu } from "./src/platform/app-menu";
 import { installDesktopShell } from "./src/platform/desktop";
 import { installMediaControls } from "./src/platform/media";
 import { followSystemTheme } from "./src/platform/theme";
@@ -24,15 +25,36 @@ import { positionAt } from "./src/backend/types";
 import { analytics, routePath } from "./src/state/analytics";
 import { isDemo } from "./src/state/engine";
 import { announce } from "./src/state/feedback";
-import { setNowPlayingOpen, setShortcutsOpen } from "./src/state/overlays";
-import { next, pause, play, player, previous, seek, toggle } from "./src/state/player";
+import { openLyrics, setAboutOpen, setNowPlayingOpen, setShortcutsOpen } from "./src/state/overlays";
+import {
+  controlsEnabled,
+  cycleRepeat,
+  hasTrack,
+  next,
+  pause,
+  play,
+  player,
+  previous,
+  seek,
+  toggle,
+  toggleLike,
+  toggleMute,
+  toggleShuffle,
+} from "./src/state/player";
+import { openExternal } from "./src/state/links";
+import { sidebarCollapsed, toggleSidebar } from "./src/state/sidebar";
 
 /** How often a long-running app looks for updates again. */
 const UPDATE_EVERY = 6 * 60 * 60 * 1000;
 
-/** The desktop integration: the tray and hide-on-close, the system's media
- * keys and Now Playing, Omarchy's theme, and updates. Each piece does
- * nothing where its platform has none; everything goes with the root. */
+/** Checks for updates; what it finds shows as a toast. `asked`: the user
+ * chose Check for Updates…, so "up to date" shows too. */
+const checkNow = (asked = false) => void checkForUpdates({ notify: (message, action) => announce(message, action), asked });
+
+/** The desktop integration: the tray and hide-on-close, the application
+ * menu, the system's media keys and Now Playing, Omarchy's theme, and
+ * updates. Each piece does nothing where its platform has none; everything
+ * goes with the root. */
 function installPlatform() {
   const shell = installDesktopShell({
     isPlaying: () => player().playing,
@@ -45,6 +67,46 @@ function installPlatform() {
     previous,
     showNowPlaying: () => setNowPlayingOpen(true),
   });
+  installAppMenu(
+    () => {
+      const p = player();
+      return {
+        updates: !isDemo,
+        sidebar: { shown: layout() === "desktop", collapsed: sidebarCollapsed() },
+        controls: controlsEnabled(),
+        track: hasTrack(),
+        playing: p.playing,
+        shuffle: p.shuffle,
+        shuffleAvailable: p.shuffleAvailable,
+        repeat: p.repeat,
+        muted: p.muted,
+        liked: p.liked,
+        canBack: canBack(),
+        canForward: canForward(),
+      };
+    },
+    {
+      about: () => setAboutOpen(true),
+      checkForUpdates: () => checkNow(true),
+      toggleSidebar,
+      nowPlaying: () => setNowPlayingOpen(true),
+      lyrics: openLyrics,
+      home: () => switchTo(HOME),
+      search: () => switchTo(SEARCH),
+      back,
+      forward,
+      region: focusRegion,
+      toggle,
+      next,
+      previous,
+      toggleShuffle,
+      cycleRepeat,
+      toggleMute,
+      toggleLike,
+      shortcuts: () => setShortcutsOpen(true),
+      open: openExternal,
+    },
+  );
   installMediaControls({
     // The position where it is now, so the system's own clock runs on from it.
     player: () => {
@@ -62,9 +124,8 @@ function installPlatform() {
   followSystemTheme();
   // The demo (tests, the web, phones) is no release to update.
   if (!isDemo) {
-    const check = () => void checkForUpdates({ notify: (message, action) => announce(message, action) });
-    check();
-    const timer = setInterval(check, UPDATE_EVERY);
+    checkNow();
+    const timer = setInterval(() => checkNow(), UPDATE_EVERY);
     cleanup(() => clearInterval(timer));
   }
 }
@@ -72,6 +133,7 @@ function installPlatform() {
 function Shortcuts() {
   // Media-style keys that leave text editing alone: none of them fires
   // while a text input has the focus. Escape belongs to the overlays.
+  // Each is also an item of the application menu (src/platform/app-menu.ts).
   keymap.bind("space", () => toggle(), { when: "notEditing" });
   keymap.bind("mod+shift+right", () => next(), { when: "notEditing" });
   keymap.bind("mod+shift+left", () => previous(), { when: "notEditing" });
