@@ -18,9 +18,10 @@
 //!   through a private aggregate device and resampled to 48 kHz. The first
 //!   tap asks for "System Audio Recording" (`NSAudioCaptureUsageDescription`
 //!   in nsh.json). Older macOS: unavailable.
-//! - Windows and elsewhere: unavailable (`available` is false, no frames).
-//!   TODO: WASAPI process loopback
-//!   (`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`, Windows 10 2004+).
+//! - Windows 10 2004+: WASAPI process loopback on Spotish's own process
+//!   tree (its browser is a child), converted to 48 kHz float stereo by
+//!   the system. Older Windows: the activation fails and no frames come.
+//! - Elsewhere: unavailable (`available` is false, no frames).
 //!
 //! The analysis runs on a thread of its own (see [`analysis`]); frames reach
 //! JS through a channel pumped by `run()`, as `MediaControls` and
@@ -74,7 +75,8 @@ struct Inner {
 
 /// A live meter of the music Spotish plays: loudness, bass, mids, treble, a
 /// spectrum and a beat pulse, about 60 frames a second while sound plays.
-/// Linux only for now; elsewhere `available` is false and no frames come.
+/// Linux, macOS 14.2+ and Windows 10 2004+; elsewhere `available` is false
+/// and no frames come.
 #[class]
 pub struct AudioMeter {
     inner: Rc<RefCell<Inner>>,
@@ -95,7 +97,7 @@ impl AudioMeter {
     }
 
     /// Whether the system's audio can be recorded here (Linux with `parec`,
-    /// macOS 14.2+).
+    /// macOS 14.2+, Windows).
     #[getter]
     pub fn available(&self) -> bool {
         capture::available()
@@ -1473,7 +1475,350 @@ mod capture {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "windows")]
+mod capture {
+    //! Recording with WASAPI process loopback (Windows 10 2004+), on a
+    //! thread of its own.
+    //!
+    //! The loopback hears what the player's browser plays, with the
+    //! processes it starts (its audio service), mixed and converted to
+    //! 48 kHz float stereo by the system, without muting it. Spotish's own
+    //! process is not the target: the loopback's process tree reaches only
+    //! a target's direct children, and the audio service is Spotish's
+    //! grandchild. The browser is looked for again every few seconds, so
+    //! the meter follows it being closed and started again. On an older
+    //! Windows the activation fails and the light rests.
+
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
+        time::{Duration, Instant},
+    };
+
+    use tokio::sync::mpsc::UnboundedSender;
+    use windows::{
+        Win32::{
+            Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
+            Media::Audio::{
+                AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+                AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+                AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
+                IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient,
+                IAudioClient, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+                WAVEFORMATEX,
+            },
+            System::{
+                Com::{BLOB, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, IAgileObject, StructuredStorage::PROPVARIANT},
+                Threading::{CreateEventW, WaitForSingleObject},
+                Variant::VT_BLOB,
+            },
+        },
+        core::{IUnknown, Interface, Ref, implement},
+    };
+
+    use super::{
+        AudioFrame,
+        analysis::{Analyzer, Emitter, SAMPLE_RATE},
+    };
+
+    /// How often the browser is looked for again.
+    const RESOLVE_EVERY: Duration = Duration::from_secs(3);
+    /// No samples for this long counts as silence.
+    const STALL: Duration = Duration::from_secs(1);
+    const CHANNELS: usize = 2;
+    /// The capture buffer, in 100 ns units (200 ms).
+    const BUFFER: i64 = 2_000_000;
+    /// `WAVE_FORMAT_IEEE_FLOAT`.
+    const FLOAT: u16 = 3;
+
+    pub fn available() -> bool {
+        true
+    }
+
+    /// The running recorder; dropped, it stops (and its loopback goes).
+    pub struct Capture {
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Capture {
+        pub fn start(tx: UnboundedSender<AudioFrame>) -> Option<Self> {
+            Self::start_on(tx, crate::spotify::chrome::player_pid)
+        }
+
+        /// Records the process `target` names (looked for again every few
+        /// seconds) and the processes it starts.
+        fn start_on(tx: UnboundedSender<AudioFrame>, target: fn() -> Option<u32>) -> Option<Self> {
+            let stop = Arc::new(AtomicBool::new(false));
+            let s = stop.clone();
+            std::thread::Builder::new()
+                .name("spotish-audio".into())
+                .spawn(move || {
+                    // SAFETY: COM for this thread, undone when it ends; every
+                    // COM object below is made and released on it.
+                    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                    record(tx, &s, target);
+                    if com.is_ok() {
+                        // SAFETY: matches the successful CoInitializeEx.
+                        unsafe { CoUninitialize() };
+                    }
+                })
+                .map_err(|e| log::warn!("audio meter: no thread: {e}"))
+                .ok()?;
+            Some(Capture { stop })
+        }
+    }
+
+    impl Drop for Capture {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// The recording thread: (re)opens the loopback on the browser,
+    /// analyzes what it hears, sends frames.
+    fn record(tx: UnboundedSender<AudioFrame>, stop: &AtomicBool, target: fn() -> Option<u32>) {
+        let mut analyzer = Analyzer::new();
+        let mut emitter = Emitter::new();
+        let mut loopback: Option<Loopback> = None;
+        let mut recorded: Option<u32> = None;
+        let mut next_resolve = Instant::now();
+        let mut last_data = Instant::now();
+        let mut samples = Vec::new();
+        let send = |frame: Option<AudioFrame>| frame.is_none_or(|f| tx.send(f).is_ok());
+
+        while !stop.load(Ordering::SeqCst) {
+            if Instant::now() >= next_resolve {
+                next_resolve = Instant::now() + RESOLVE_EVERY;
+                let wanted = target();
+                if wanted != recorded {
+                    loopback = None;
+                    recorded = None;
+                    if let Some(pid) = wanted {
+                        match Loopback::open(pid) {
+                            Ok(l) => {
+                                log::debug!("audio meter: recording the browser (pid {pid})");
+                                loopback = Some(l);
+                                recorded = wanted;
+                            }
+                            Err(e) => log::warn!("audio meter: cannot record the browser: {e}"),
+                        }
+                    }
+                }
+            }
+            let heard = match loopback.as_ref() {
+                Some(l) => l.read(&mut samples).unwrap_or_else(|e| {
+                    log::warn!("audio meter: the recording stopped: {e}");
+                    loopback = None;
+                    recorded = None;
+                    false
+                }),
+                None => {
+                    std::thread::sleep(Duration::from_millis(100));
+                    false
+                }
+            };
+            if !heard {
+                if last_data.elapsed() >= STALL && !send(emitter.silence()) {
+                    break;
+                }
+                continue;
+            }
+            last_data = Instant::now();
+            let mut open = true;
+            analyzer.push(&samples, CHANNELS, |levels| open &= send(emitter.step(levels)));
+            if !open {
+                break;
+            }
+        }
+    }
+
+    /// A started loopback on one process tree; dropped, it stops.
+    struct Loopback {
+        client: IAudioClient,
+        capture: IAudioCaptureClient,
+        event: HANDLE,
+    }
+
+    impl Loopback {
+        fn open(pid: u32) -> windows::core::Result<Self> {
+            let client = activate(pid)?;
+            let format = WAVEFORMATEX {
+                wFormatTag: FLOAT,
+                nChannels: CHANNELS as u16,
+                nSamplesPerSec: SAMPLE_RATE as u32,
+                nAvgBytesPerSec: SAMPLE_RATE as u32 * (CHANNELS * 4) as u32,
+                nBlockAlign: (CHANNELS * 4) as u16,
+                wBitsPerSample: 32,
+                cbSize: 0,
+            };
+            // SAFETY: a valid format; the event lives as long as the
+            // client (both go in `drop`).
+            unsafe {
+                client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    AUDCLNT_STREAMFLAGS_LOOPBACK
+                        | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                        | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                        | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                    BUFFER,
+                    0,
+                    &format,
+                    None,
+                )?;
+                let capture: IAudioCaptureClient = client.GetService()?;
+                let event = CreateEventW(None, false, false, None)?;
+                let this = Loopback { client, capture, event };
+                this.client.SetEventHandle(this.event)?;
+                this.client.Start()?;
+                Ok(this)
+            }
+        }
+
+        /// Waits up to 100 ms for samples and puts them in `samples`
+        /// (interleaved stereo); false when none came.
+        fn read(&self, samples: &mut Vec<f32>) -> windows::core::Result<bool> {
+            // SAFETY: the event made in `open`.
+            if unsafe { WaitForSingleObject(self.event, 100) } != WAIT_OBJECT_0 {
+                return Ok(false);
+            }
+            samples.clear();
+            // SAFETY: each packet is read and released before the next; it
+            // holds `frames` frames of interleaved f32 stereo (the format
+            // asked for).
+            unsafe {
+                while self.capture.GetNextPacketSize()? > 0 {
+                    let mut data = std::ptr::null_mut();
+                    let mut frames = 0u32;
+                    let mut flags = 0u32;
+                    self.capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+                    let n = frames as usize * CHANNELS;
+                    if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
+                        samples.resize(samples.len() + n, 0.0);
+                    } else {
+                        samples.extend_from_slice(std::slice::from_raw_parts(data as *const f32, n));
+                    }
+                    self.capture.ReleaseBuffer(frames)?;
+                }
+            }
+            Ok(!samples.is_empty())
+        }
+    }
+
+    impl Drop for Loopback {
+        fn drop(&mut self) {
+            // SAFETY: the client started and the event made in `open`.
+            unsafe {
+                let _ = self.client.Stop();
+                let _ = CloseHandle(self.event);
+            }
+        }
+    }
+
+    /// Tells the activation's waiter that it completed.
+    #[implement(IActivateAudioInterfaceCompletionHandler, IAgileObject)]
+    struct Activated(mpsc::SyncSender<()>);
+
+    impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
+        fn ActivateCompleted(&self, _operation: Ref<IActivateAudioInterfaceAsyncOperation>) -> windows::core::Result<()> {
+            let _ = self.0.try_send(());
+            Ok(())
+        }
+    }
+
+    // Agile: the activation completes on a thread of the system's.
+    impl windows::Win32::System::Com::IAgileObject_Impl for Activated_Impl {}
+
+    /// An audio client on the loopback of process `pid` and the processes
+    /// it starts.
+    fn activate(pid: u32) -> windows::core::Result<IAudioClient> {
+        let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                    TargetProcessId: pid,
+                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                },
+            },
+        };
+        // Never dropped: dropping clears it, which would free `params`.
+        let mut variant = std::mem::ManuallyDrop::new(PROPVARIANT::default());
+        // SAFETY: a VT_BLOB variant over `params`, which outlives the
+        // activation (it is waited for below); the variant owns nothing, so
+        // it is never cleared.
+        unsafe {
+            let inner = &mut *variant.Anonymous.Anonymous;
+            inner.vt = VT_BLOB;
+            inner.Anonymous.blob = BLOB {
+                cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+                pBlobData: (&raw mut params).cast(),
+            };
+        }
+        let (done, completed) = mpsc::sync_channel(1);
+        let handler: IActivateAudioInterfaceCompletionHandler = Activated(done).into();
+        // SAFETY: the variant and the handler are valid for the call; the
+        // result is read only once the handler reports completion.
+        unsafe {
+            let operation = ActivateAudioInterfaceAsync(
+                VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+                &IAudioClient::IID,
+                Some(&*variant),
+                &handler,
+            )?;
+            completed
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| windows::core::Error::new(windows::core::HRESULT(0x8000_000A_u32 as i32), "activation timed out"))?;
+            let mut status = windows::core::HRESULT(0);
+            let mut activated: Option<IUnknown> = None;
+            operation.GetActivateResult(&mut status, &mut activated)?;
+            status.ok()?;
+            activated.ok_or_else(windows::core::Error::empty)?.cast()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::{os::windows::process::CommandExt, sync::atomic::AtomicU32};
+
+        use super::*;
+
+        static TARGET: AtomicU32 = AtomicU32::new(0);
+
+        /// Records a child whose own child plays a sound, as the browser's
+        /// audio service does, and hears it. Needs a speaker (or any output
+        /// device): `cargo test --lib audio -- --ignored --nocapture`.
+        #[test]
+        #[ignore]
+        fn records_a_child_that_plays() {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            // The sound starts a second in, after the recording does.
+            let mut child = std::process::Command::new("cmd")
+                .raw_arg(r#"/C "ping -n 2 127.0.0.1 >NUL & powershell -NoProfile -Command "(New-Object Media.SoundPlayer 'C:\Windows\Media\Alarm01.wav').PlaySync()"""#)
+                .spawn()
+                .unwrap();
+            TARGET.store(child.id(), Ordering::SeqCst);
+            let capture = Capture::start_on(tx, || Some(TARGET.load(Ordering::SeqCst))).unwrap();
+            let until = Instant::now() + Duration::from_secs(6);
+            let mut loudest = 0.0f64;
+            while Instant::now() < until {
+                while let Ok(frame) = rx.try_recv() {
+                    loudest = loudest.max(frame.level);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            drop(capture);
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("loudest level {loudest}");
+            assert!(loudest > 0.05, "heard nothing (level {loudest})");
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 mod capture {
     //! No recording here yet: see the module's notes.
 
