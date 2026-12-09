@@ -249,6 +249,36 @@ test("the sidebar folds away and comes back", async () => {
   await app.waitFor("Liked Songs");
 });
 
+test("a small window is the mini player, and a large one the desktop again", async () => {
+  const app = await desktop();
+  await app.waitFor("Good evening, Ada");
+  await app.press("role:button[Paper Lanterns]");
+  await app.waitFor("role:button[Slow River, The Quiet Fields]");
+  await app.press("role:button[Slow River, The Quiet Fields]");
+  await app.waitFor("id:player >> role:button[Pause]");
+
+  // Small: only what plays, with its controls; no sidebar or page.
+  await app.setViewport(420, 360);
+  await app.waitFor("id:mini-player");
+  expect(app.texts()).toContain("Slow River");
+  expect(app.texts()).not.toContain("Liked Songs");
+  expect(app.texts()).not.toContain("Good evening, Ada");
+  await app.press("id:mini-player >> role:button[Pause]");
+  await app.waitFor("id:mini-player >> role:button[Play]");
+  // Now Playing does not open over it.
+  expect(app.count("id:now-playing")).toBe(0);
+
+  // Short but wide is small too.
+  await app.setViewport(900, 300);
+  await app.waitFor("id:mini-player");
+
+  // Large again: the desktop's shell, the page where it was.
+  await app.setViewport(1280, 800);
+  await app.waitFor("Liked Songs");
+  expect(app.count("id:mini-player")).toBe(0);
+  await app.waitFor("id:player >> role:button[Play]");
+});
+
 test("the lyrics follow the song, play from a line, and say when there are none", async () => {
   const app = await desktop({ premium: true });
   await app.waitFor("Good evening, Ada");

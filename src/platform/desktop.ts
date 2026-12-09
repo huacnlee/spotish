@@ -45,7 +45,14 @@ export interface DesktopShellOptions {
   showNowPlaying?(): void;
   /** Closing the main window hides it (true, the default) or quits. */
   hideOnClose?: boolean;
+  /** Whether the window shows the mini player (reactive): its title bar is
+   * then lower, and the system's controls keep only close. */
+  mini?: () => boolean;
 }
+
+/** The title bar's height, as nsh.json gives it, and the mini player's. */
+const TITLE_BAR = 52;
+const MINI_TITLE_BAR = 36;
 
 /** What the desktop shell installed: show the main window from elsewhere
  * (the media controls' Raise, a second launch). */
@@ -123,6 +130,18 @@ export function installDesktopShell(opts: DesktopShellOptions): DesktopShell {
   // app's own (`TitleBar`), which suits macOS and Windows, but a tiling
   // desktop such as Omarchy's draws none, and the page header has Close.
   if (platform.os === "linux") win.set({ titleBar: { style: "default" } });
+
+  // The mini player's title bar is simpler: lower, and without minimize and
+  // maximize (only close stays). Linux keeps the system's bar as it is.
+  const mini = opts.mini;
+  if (mini) {
+    effect(() => {
+      const small = mini();
+      win.set({ minimizable: !small, maximizable: !small });
+      if (platform.os !== "linux") win.set({ titleBar: { style: "hidden", height: small ? MINI_TITLE_BAR : TITLE_BAR } });
+    });
+    cleanup(() => win.set({ minimizable: true, maximizable: true }));
+  }
 
   const showWindow = () => {
     win.show(); // Also restores it when minimized.
