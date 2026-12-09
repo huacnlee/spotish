@@ -16,7 +16,10 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, mpsc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -421,6 +424,15 @@ pub struct Browser {
     started: Instant,
 }
 
+/// The headless player's process id, 0 while none runs.
+static PLAYER: AtomicU32 = AtomicU32::new(0);
+
+/// The process of the headless player, while it runs: what the audio meter
+/// records on Windows (src/audio.rs).
+pub fn player_pid() -> Option<u32> {
+    Some(PLAYER.load(Ordering::SeqCst)).filter(|pid| *pid != 0)
+}
+
 /// Features the headless player turns off on top of the ones every start does:
 /// site isolation, and the browser's own UI (the omnibox popup), which
 /// `--headless=new` still loads.
@@ -453,11 +465,18 @@ impl Browser {
         // the user's own browser uses, so cookies persist across restarts and
         // an imported login decrypts.
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        #[cfg(windows)]
+        windows::start_suspended(&mut command);
         Ok(command)
     }
 
     fn spawn(mut command: Command, binary: &Path, paths: &Paths, what: &str) -> Result<Browser, StartError> {
         let mut child = command.spawn().map_err(|e| StartError::transient(format!("{}: {e}", binary.display())))?;
+        if what == "player" {
+            PLAYER.store(child.id(), Ordering::SeqCst);
+        }
+        #[cfg(windows)]
+        windows::die_with_us(&child);
         if let Some(stderr) = child.stderr.take() {
             log_stderr(stderr, paths.browser_log(), format!("--- {what}: {} (pid {})", binary.display(), child.id()));
         }
@@ -570,6 +589,7 @@ impl Browser {
 
 impl Drop for Browser {
     fn drop(&mut self) {
+        let _ = PLAYER.compare_exchange(self.child.id(), 0, Ordering::SeqCst, Ordering::SeqCst);
         if self.exited().is_some() {
             return;
         }
@@ -673,8 +693,9 @@ mod unix {
 
     /// On Linux the browser gets SIGTERM when the thread that started it
     /// (the session's) ends, however the app ends. `getppid` after `prctl`
-    /// closes the race with a parent that died before it. Elsewhere the
-    /// engine's shutdown and the profile-lock check cover it.
+    /// closes the race with a parent that died before it. On Windows a job
+    /// does it (`windows::die_with_us`); on macOS the engine's shutdown and
+    /// the profile-lock check cover it.
     pub fn die_with_parent(command: &mut Command) {
         #[cfg(target_os = "linux")]
         {
@@ -693,6 +714,150 @@ mod unix {
         }
         #[cfg(not(target_os = "linux"))]
         let _ = command;
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    //! On Windows the browser, and every process it starts, is in a job that
+    //! is killed when Spotish ends, however it ends: the system closes the
+    //! job's one handle with the process. Without it a browser outlived a
+    //! Spotish that ended without its shutdown (killed, crashed, or quit
+    //! from the window), kept playing, and held the profile. On a normal
+    //! quit the engine's shutdown still closes the browser cleanly first.
+    //!
+    //! The browser starts suspended and joins the job before it runs, so no
+    //! process it starts escapes the job.
+
+    use std::{
+        os::windows::{io::AsRawHandle, process::CommandExt},
+        process::{Child, Command},
+        sync::OnceLock,
+    };
+
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
+        System::{
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next},
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+            },
+            Threading::{CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME},
+        },
+    };
+
+    /// The process's job, made once and never closed: it closes when
+    /// Spotish ends. None when it could not be made.
+    fn job() -> Option<HANDLE> {
+        static JOB: OnceLock<Option<usize>> = OnceLock::new();
+        let job = JOB.get_or_init(|| {
+            // SAFETY: an unnamed job with default security; the limits are
+            // a valid JOBOBJECT_EXTENDED_LIMIT_INFORMATION of their size.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    log::warn!("no job for the browser: {}", std::io::Error::last_os_error());
+                    return None;
+                }
+                let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    std::mem::size_of_val(&limits) as u32,
+                ) == 0
+                {
+                    log::warn!("no job for the browser: {}", std::io::Error::last_os_error());
+                    CloseHandle(job);
+                    return None;
+                }
+                Some(job as usize)
+            }
+        });
+        job.map(|job| job as HANDLE)
+    }
+
+    /// Starts the browser suspended, for `die_with_us` to place it in the
+    /// job before it runs.
+    pub fn start_suspended(command: &mut Command) {
+        command.creation_flags(CREATE_SUSPENDED);
+    }
+
+    /// Places the browser in the job, then lets it run (whether or not it
+    /// joined: a browser that may outlive Spotish beats none).
+    pub fn die_with_us(child: &Child) {
+        if let Some(job) = job() {
+            // SAFETY: the job made above and the child's own process handle.
+            if unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) } == 0 {
+                log::warn!("the browser is not in Spotish's job: {}", std::io::Error::last_os_error());
+            }
+        }
+        resume(child.id());
+    }
+
+    /// Resumes the threads of process `pid` (a process started suspended
+    /// has one).
+    fn resume(pid: u32) {
+        // SAFETY: a thread snapshot, walked with a THREADENTRY32 of the
+        // right size and closed once; each thread handle is closed after
+        // its resume.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                log::warn!("cannot resume the browser: {}", std::io::Error::last_os_error());
+                return;
+            }
+            let mut entry = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
+            let mut more = Thread32First(snapshot, &mut entry) != 0;
+            while more {
+                if entry.th32OwnerProcessID == pid {
+                    let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                    if !thread.is_null() {
+                        ResumeThread(thread);
+                        CloseHandle(thread);
+                    }
+                }
+                more = Thread32Next(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::{
+            process::{Command, Stdio},
+            time::{Duration, Instant},
+        };
+
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+
+        use super::*;
+
+        /// A child started this way runs, in the job.
+        #[test]
+        fn a_suspended_child_joins_the_job_and_runs() {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "ping -n 2 127.0.0.1 >NUL & exit 7"]).stdin(Stdio::null()).stdout(Stdio::null());
+            start_suspended(&mut command);
+            let mut child = command.spawn().unwrap();
+            die_with_us(&child);
+            let mut in_job = 0;
+            // SAFETY: the job and the child's process handle.
+            unsafe { IsProcessInJob(child.as_raw_handle() as HANDLE, job().unwrap(), &mut in_job) };
+            assert_ne!(in_job, 0);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break status;
+                }
+                assert!(Instant::now() < deadline, "the child never ran");
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            assert_eq!(status.code(), Some(7));
+        }
     }
 }
 

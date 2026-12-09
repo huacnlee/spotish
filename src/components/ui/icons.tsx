@@ -10,6 +10,7 @@ import {
   AlertCircle,
   ArrowNarrowDown,
   ArrowNarrowUp,
+  ArrowsDiagonal,
   ArrowsShuffle,
   ArrowUpRight,
   Books,
@@ -59,7 +60,7 @@ export type IconName =
   | "logIn" | "logOut" | "disc" | "clock" | "alert" | "close"
   | "sparkles" | "externalLink" | "info" | "github" | "code" | "check"
   | "sidebarCollapse" | "sidebarExpand" | "power" | "crown" | "activity" | "compass" | "microphone" | "folder"
-  | "arrowUp" | "arrowDown";
+  | "arrowUp" | "arrowDown" | "expand";
 
 // Tabler Icons: Outline, and Filled for the transport and the liked heart.
 const GLYPHS: Record<IconName, string> = {
@@ -105,6 +106,7 @@ const GLYPHS: Record<IconName, string> = {
   microphone: Microphone,
   arrowUp: ArrowNarrowUp,
   arrowDown: ArrowNarrowDown,
+  expand: ArrowsDiagonal,
 };
 
 /** The width of the outline glyphs' lines, of their 24 units. */

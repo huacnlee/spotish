@@ -1,12 +1,13 @@
 // Which shell the window gets: the desktop's (sidebar, pages, player bar),
-// the phone's (one column, tabs, a mini player) or the terminal's. A desktop
-// window keeps the desktop's at any size: narrow, its sidebar is a rail and
-// its player bar keeps only what fits.
+// the mini player's (a small desktop window: only what plays), the phone's
+// (one column, tabs, a mini player) or the terminal's. Down to the mini
+// player's size a desktop window keeps the desktop's: narrow, its sidebar
+// is a rail and its player bar keeps only what fits.
 
 import { platform, windowSize } from "nsh";
 import { sidebarCollapsed } from "../state/sidebar";
 
-export type Layout = "desktop" | "phone" | "terminal";
+export type Layout = "desktop" | "mini" | "phone" | "terminal";
 
 /** With the pages narrower than this, the desktop's player bar is compact:
  * one row, what plays on the left, the transport on the right, no position
@@ -27,6 +28,10 @@ const SIDEBAR_MIDDLE = 228;
 /** The account panel's padding and border on each side (8 + 1). */
 const ACCOUNT_INSET = 2 * (8 + 1);
 const SHELL_GAPS = 3 * 8;
+/** A desktop window narrower or shorter than these is the mini player: too
+ * small for the sidebar, a page and the player bar together. */
+const MINI_WIDTH = 480;
+const MINI_HEIGHT = 420;
 /** Narrower than this, a page in a browser gets the phone's layout. */
 const WEB_NARROW = 640;
 /** Narrower than this, the desktop's sidebar is a rail. */
@@ -40,6 +45,8 @@ export function layout(): Layout {
   // A browser's page is as wide as its window: narrow, it is laid out as
   // a phone's (a phone's browser, or a sliver of a desktop's).
   if (!platform.desktop || (platform.os === "web" && windowSize().width < WEB_NARROW)) return "phone";
+  const { width, height } = windowSize();
+  if (platform.os !== "web" && (width < MINI_WIDTH || height < MINI_HEIGHT)) return "mini";
   return "desktop";
 }
 

@@ -6,8 +6,8 @@
 //   const audio = audioLevels();
 //   <Shader uniforms={() => ({ pulse: audio().beat, bass: audio().bass })} />
 //
-// The frame is zero (ZERO_FRAME) where there is nothing to meter: off Linux
-// and macOS 14.2+ for now, off the desktops, on the demo backend (tests),
+// The frame is zero (ZERO_FRAME) where there is nothing to meter: off Linux,
+// macOS 14.2+ and Windows 10 2004+, off the desktops, on the demo backend (tests),
 // when the user asks for less motion, while the window is hidden, and while
 // the music is quiet.
 // The meter starts with its first user and stops a few seconds after its
