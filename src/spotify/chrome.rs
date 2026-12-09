@@ -16,7 +16,10 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, mpsc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -421,6 +424,15 @@ pub struct Browser {
     started: Instant,
 }
 
+/// The headless player's process id, 0 while none runs.
+static PLAYER: AtomicU32 = AtomicU32::new(0);
+
+/// The process of the headless player, while it runs: what the audio meter
+/// records on Windows (src/audio.rs).
+pub fn player_pid() -> Option<u32> {
+    Some(PLAYER.load(Ordering::SeqCst)).filter(|pid| *pid != 0)
+}
+
 /// Features the headless player turns off on top of the ones every start does:
 /// site isolation, and the browser's own UI (the omnibox popup), which
 /// `--headless=new` still loads.
@@ -460,6 +472,9 @@ impl Browser {
 
     fn spawn(mut command: Command, binary: &Path, paths: &Paths, what: &str) -> Result<Browser, StartError> {
         let mut child = command.spawn().map_err(|e| StartError::transient(format!("{}: {e}", binary.display())))?;
+        if what == "player" {
+            PLAYER.store(child.id(), Ordering::SeqCst);
+        }
         #[cfg(windows)]
         windows::die_with_us(&child);
         if let Some(stderr) = child.stderr.take() {
@@ -574,6 +589,7 @@ impl Browser {
 
 impl Drop for Browser {
     fn drop(&mut self) {
+        let _ = PLAYER.compare_exchange(self.child.id(), 0, Ordering::SeqCst, Ordering::SeqCst);
         if self.exited().is_some() {
             return;
         }
