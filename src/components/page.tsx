@@ -26,7 +26,9 @@ export function AppPage(props: {
     <NavPage
       title={props.title}
       header={inside() ? undefined : <PageHeader title={props.title} shown={props.shown} />}
-      headerRight={<AccountAction />}
+      // The desktop's header has its own (`PageHeader`): one here as well
+      // stood at the page's top left, over the header's first button.
+      headerRight={inside() ? undefined : <AccountAction />}
       testID={props.testID}
       animation={pageAnimation()}
     >
