@@ -2289,8 +2289,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2328,8 +2328,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-engine"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "crossbeam-channel",
  "env_filter",
@@ -2351,13 +2351,13 @@ dependencies = [
 
 [[package]]
 name = "nsh-i18n"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 
 [[package]]
 name = "nsh-js"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
@@ -2377,8 +2377,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -2390,8 +2390,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-package"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2404,8 +2404,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-testing"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "crossbeam-channel",
  "log",
@@ -2418,8 +2418,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-updater"
-version = "0.8.0"
-source = "git+https://github.com/longbridge/nsh?tag=nightly#c8a0a34ff6a2cc216d7a710d42d47fcb5d260c1e"
+version = "0.9.0"
+source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3963,7 +3963,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

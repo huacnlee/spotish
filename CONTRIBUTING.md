@@ -16,26 +16,26 @@ demand play, skips) will not be merged. Point listeners to Spotify Premium inste
 
 1. **Rust** through [rustup](https://rustup.rs), and on Linux GTK 4.14+ development packages (see NSH's
    [installation guide](https://nsh.dev/docs/installation.md)).
-2. **The `nsh` CLI built from the NSH commit in `Cargo.lock`.** The app follows NSH's `nightly` tag. While that tag
-   still points at the locked commit, install the nightly build:
+2. **The `nsh` CLI built from the NSH commit in `Cargo.lock`.** The app follows an NSH release tag (now `v0.9.0`).
+   Install that release's build:
 
    ```sh
-   curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=nightly sh
+   curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
    nsh --version
    ```
 
    `nsh --version` prints the commit in parentheses; it must be the start of the one after `#` in `Cargo.lock`'s
-   `nsh-core` entry. Once `nightly` has moved on, build the CLI from the locked commit instead, as CI does with
-   `.github/install-nsh.sh`, or update the lockfile (see below).
+   `nsh-core` entry. When the app follows `nightly` and that tag has moved on, build the CLI from the locked commit
+   instead, as CI does with `.github/install-nsh.sh`, or update the lockfile (see below).
 
-   On Windows: `$env:NSH_VERSION="nightly"; irm https://nsh.dev/install.ps1 | iex`.
+   On Windows: `$env:NSH_VERSION="v0.9.0"; irm https://nsh.dev/install.ps1 | iex`.
 
 3. **A browser with Widevine**: Google Chrome, Chromium, Microsoft Edge or Brave. Only needed to play music, not for
    demo mode or the tests.
 
 ### How Spotish depends on NSH
 
-`Cargo.toml` pins NSH's crates to the `nightly` Git tag. `Cargo.lock` holds the exact commit.
+`Cargo.toml` pins NSH's crates to a Git tag: a release such as `v0.9.0`, or `nightly`. `Cargo.lock` holds the exact commit.
 CI and release packaging run `.github/install-nsh.sh`: it installs the prebuilt CLI of that tag while the tag still
 points at the locked commit, and otherwise builds the CLI from the locked commit. Both workflows then reject a CLI
 whose commit differs from the lockfile. To move to a newer NSH, update the lockfile
