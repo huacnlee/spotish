@@ -49,12 +49,12 @@ to run the latest unreleased code, build from source.
 ### From source
 
 Install Rust through [rustup](https://rustup.rs) and the `nsh` CLI built from the NSH commit the app's crates are
-locked to (the `nightly` tag while it still points there; see [CONTRIBUTING.md](CONTRIBUTING.md#setup)).
+locked to (the `v0.9.0` release; see [CONTRIBUTING.md](CONTRIBUTING.md#setup)).
 On Linux, also install the GTK 4.14+ development packages listed in NSH's
 [installation guide](https://nsh.dev/docs/installation.md). Then clone the repository and run it:
 
 ```sh
-curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=nightly sh
+curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 git clone https://github.com/huacnlee/spotish.git
 cd spotish
 nsh run
@@ -63,7 +63,7 @@ nsh run
 On Windows, install the CLI in PowerShell instead:
 
 ```powershell
-$env:NSH_VERSION="nightly"; irm https://nsh.dev/install.ps1 | iex
+$env:NSH_VERSION="v0.9.0"; irm https://nsh.dev/install.ps1 | iex
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#setup) for details.

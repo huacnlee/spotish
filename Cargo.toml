@@ -1,6 +1,6 @@
 [package]
 name = "nsh-app-spotish"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 publish = false
 
@@ -11,7 +11,7 @@ publish = false
 
 [dependencies]
 # Keep NSH crates and the CLI pinned to the same release (see CONTRIBUTING.md).
-nsh-core = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
+nsh-core = { git = "https://github.com/longbridge/nsh", tag = "v0.9.0" }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -54,5 +54,5 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio
 windows-core = "0.62"
 
 [dev-dependencies]
-nsh-engine = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
-nsh-testing = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
+nsh-engine = { git = "https://github.com/longbridge/nsh", tag = "v0.9.0" }
+nsh-testing = { git = "https://github.com/longbridge/nsh", tag = "v0.9.0" }
