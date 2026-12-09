@@ -562,10 +562,13 @@ impl Runner {
                     checked = Instant::now();
                     let cleared = match error.code {
                         ErrorCode::NoBrowser => chrome::find_browser().is_some(),
-                        // Where the lock can be read, wait for it to go;
+                        // Where the lock can be read, wait for it to go (a
+                        // browser an earlier Spotish left is ended);
                         // elsewhere, try again when `delay` passes.
-                        ErrorCode::ProfileInUse if cfg!(unix) => {
-                            chrome::profile_holder(&self.paths.profile()).is_none()
+                        ErrorCode::ProfileInUse if cfg!(any(unix, windows)) => {
+                            let profile = self.paths.profile();
+                            chrome::end_leftover(&profile);
+                            chrome::profile_holder(&profile).is_none()
                         }
                         _ => Instant::now() >= until,
                     };
@@ -654,6 +657,7 @@ impl Runner {
     fn player(&mut self) -> Next {
         let Some(binary) = chrome::find_browser() else { return self.failed(Runner::no_browser()) };
         let profile = self.paths.profile();
+        chrome::end_leftover(&profile);
         if let Some(holder) = chrome::profile_holder(&profile) {
             return self.failed(StartError::permanent(chrome::profile_in_use(Some(holder.pid))));
         }

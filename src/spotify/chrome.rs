@@ -279,11 +279,33 @@ pub fn parse_singleton_lock(target: &str) -> Option<LockHolder> {
 }
 
 /// The live process on this machine holding `profile`, if any. A stale lock
-/// (its process gone) is not a holder: the browser clears it at start.
+/// (its process gone) is not a holder: the browser clears it at start. On
+/// Windows the lock is a file the holder keeps open (`windows::lock_holder`).
 pub fn profile_holder(profile: &Path) -> Option<LockHolder> {
-    let target = std::fs::read_link(profile.join("SingletonLock")).ok()?;
-    let holder = parse_singleton_lock(&target.to_string_lossy())?;
-    (holder.host == hostname()? && process_alive(holder.pid)).then_some(holder)
+    #[cfg(windows)]
+    return windows::lock_holder(profile);
+    #[cfg(not(windows))]
+    {
+        let target = std::fs::read_link(profile.join("SingletonLock")).ok()?;
+        let holder = parse_singleton_lock(&target.to_string_lossy())?;
+        (holder.host == hostname()? && process_alive(holder.pid)).then_some(holder)
+    }
+}
+
+/// Ends a browser an earlier Spotish left holding `profile`, and says
+/// whether it did. Only Windows has them: a Spotish before 0.1.8 did not take
+/// its browser down with it when it ended without its shutdown (as when an
+/// update restarted it), and that headless browser kept the profile, so no
+/// player or sign-in window could start. A holder whose Spotish still runs
+/// (another Spotish) is left alone.
+pub fn end_leftover(profile: &Path) -> bool {
+    #[cfg(windows)]
+    return windows::end_leftover(profile);
+    #[cfg(not(windows))]
+    {
+        let _ = profile;
+        false
+    }
 }
 
 /// The error for a profile another process holds.
@@ -307,9 +329,8 @@ fn hostname() -> Option<String> {
     Some(String::from_utf8_lossy(&buf[..end]).into_owned())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn hostname() -> Option<String> {
-    // Chromium on Windows locks the profile with a file, not this symlink.
     None
 }
 
@@ -321,7 +342,7 @@ fn process_alive(pid: u32) -> bool {
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn process_alive(_pid: u32) -> bool {
     false
 }
@@ -450,6 +471,7 @@ impl Browser {
     fn command(binary: &Path, paths: &Paths, disabled_features: &[&str]) -> Result<Command, StartError> {
         let profile = paths.profile();
         std::fs::create_dir_all(&profile).map_err(|e| StartError::transient(format!("{}: {e}", profile.display())))?;
+        end_leftover(&profile);
         if let Some(holder) = profile_holder(&profile) {
             return Err(StartError::permanent(profile_in_use(Some(holder.pid))));
         }
@@ -730,22 +752,40 @@ mod windows {
     //! process it starts escapes the job.
 
     use std::{
-        os::windows::{io::AsRawHandle, process::CommandExt},
+        os::windows::{ffi::OsStrExt, io::AsRawHandle, process::CommandExt},
+        path::Path,
         process::{Child, Command},
         sync::OnceLock,
     };
 
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
+        Foundation::{
+            CloseHandle, ERROR_MORE_DATA, ERROR_SUCCESS, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+        },
         System::{
-            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next},
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+                TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+            },
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
                 JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
             },
-            Threading::{CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME},
+            RestartManager::{
+                CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
+            },
+            Threading::{
+                CREATE_SUSPENDED, GetExitCodeProcess, GetProcessTimes, OpenProcess, OpenThread,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ResumeThread,
+                THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+            },
         },
     };
+
+    use super::LockHolder;
+
+    /// `GetExitCodeProcess`'s code for a process that runs.
+    const STILL_ACTIVE: u32 = 259;
 
     /// The process's job, made once and never closed: it closes when
     /// Spotish ends. None when it could not be made.
@@ -795,6 +835,119 @@ mod windows {
             }
         }
         resume(child.id());
+    }
+
+    /// The process holding `profile`: Chromium keeps `<profile>\lockfile`
+    /// open while it runs, and the Restart Manager says by whom.
+    pub fn lock_holder(profile: &Path) -> Option<LockHolder> {
+        let lockfile = profile.join("lockfile");
+        if !lockfile.is_file() {
+            return None;
+        }
+        let path: Vec<u16> = lockfile.as_os_str().encode_wide().chain([0]).collect();
+        let mut session = 0u32;
+        let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+        // SAFETY: a Restart Manager session, ended below, asked about one
+        // NUL-terminated path; the list is read into a buffer of the length
+        // it is given.
+        unsafe {
+            if RmStartSession(&mut session, 0, key.as_mut_ptr()) != ERROR_SUCCESS {
+                return None;
+            }
+            let mut holder = None;
+            let files = [path.as_ptr()];
+            let registered = RmRegisterResources(session, 1, files.as_ptr(), 0, std::ptr::null(), 0, std::ptr::null());
+            if registered == ERROR_SUCCESS {
+                let mut infos = [RM_PROCESS_INFO::default(); 4];
+                let mut needed = 0u32;
+                let mut count = infos.len() as u32;
+                let mut reasons = 0u32;
+                let rc = RmGetList(session, &mut needed, &mut count, infos.as_mut_ptr(), &mut reasons);
+                if (rc == ERROR_SUCCESS || rc == ERROR_MORE_DATA) && count > 0 {
+                    holder = Some(LockHolder { host: String::new(), pid: infos[0].Process.dwProcessId });
+                }
+            }
+            RmEndSession(session);
+            holder
+        }
+    }
+
+    /// Ends the process holding `profile` when the process that started it
+    /// has ended (an earlier Spotish), waiting for the lock to go.
+    pub fn end_leftover(profile: &Path) -> bool {
+        let Some(holder) = lock_holder(profile) else { return false };
+        if launcher_runs(holder.pid) {
+            return false;
+        }
+        // SAFETY: the holder's process handle, closed below; its children
+        // (the browser's renderers and helpers) end with it.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, holder.pid);
+            if process.is_null() {
+                let error = std::io::Error::last_os_error();
+                log::warn!("cannot end the browser left holding the profile (pid {}): {error}", holder.pid);
+                return false;
+            }
+            let ended = TerminateProcess(process, 1) != 0 && WaitForSingleObject(process, 5_000) == WAIT_OBJECT_0;
+            CloseHandle(process);
+            if ended {
+                log::info!("ended the browser an earlier Spotish left holding the profile (pid {})", holder.pid);
+            }
+            ended
+        }
+    }
+
+    /// Whether the process that started process `pid` still runs: its parent
+    /// is alive, and is not a newer process that took the parent's id.
+    fn launcher_runs(pid: u32) -> bool {
+        let Some(parent) = parent_of(pid) else { return false };
+        let (Some(child_started), Some(parent_started)) = (started(pid), started(parent)) else { return false };
+        parent_started <= child_started
+    }
+
+    /// The id of the process that started process `pid`.
+    fn parent_of(pid: u32) -> Option<u32> {
+        // SAFETY: a process snapshot, walked with a PROCESSENTRY32W of the
+        // right size and closed once.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let mut entry =
+                PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut parent = None;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                if entry.th32ProcessID == pid {
+                    parent = Some(entry.th32ParentProcessID);
+                    break;
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            parent
+        }
+    }
+
+    /// When process `pid` started (100 ns since 1601), while it runs.
+    fn started(pid: u32) -> Option<u64> {
+        // SAFETY: a query handle, closed before returning; the times are
+        // written into FILETIMEs of our own.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut code = 0u32;
+            let mut times = [FILETIME::default(); 4];
+            let [created, exited, kernel, user] = &mut times;
+            let ok = GetExitCodeProcess(process, &mut code) != 0
+                && code == STILL_ACTIVE
+                && GetProcessTimes(process, created, exited, kernel, user) != 0;
+            CloseHandle(process);
+            ok.then(|| (u64::from(times[0].dwHighDateTime) << 32) | u64::from(times[0].dwLowDateTime))
+        }
     }
 
     /// Resumes the threads of process `pid` (a process started suspended
@@ -857,6 +1010,75 @@ mod windows {
                 std::thread::sleep(Duration::from_millis(20));
             };
             assert_eq!(status.code(), Some(7));
+        }
+
+        /// The process keeping a profile's lockfile open holds it; one whose
+        /// launcher still runs is no leftover.
+        #[test]
+        fn finds_the_holder_of_a_lockfile() {
+            let profile = std::env::temp_dir().join(format!("spotish-lock-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&profile);
+            std::fs::create_dir_all(&profile).unwrap();
+            assert!(lock_holder(&profile).is_none());
+            let lockfile = profile.join("lockfile");
+            std::fs::write(&lockfile, "").unwrap();
+            assert!(lock_holder(&profile).is_none(), "nobody has it open");
+            // A child that keeps the file open, as Chromium does.
+            let script = format!(
+                "$f=[IO.File]::Open('{}','Open','ReadWrite','None'); Start-Sleep 20",
+                lockfile.display()
+            );
+            let mut child = Command::new("powershell")
+                .args(["-NoProfile", "-Command", &script])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let holder = loop {
+                if let Some(holder) = lock_holder(&profile) {
+                    break holder;
+                }
+                assert!(Instant::now() < deadline, "the child never opened the lockfile");
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            assert_eq!(holder.pid, child.id());
+            assert!(launcher_runs(child.id()), "this test started it");
+            assert!(!end_leftover(&profile));
+            assert!(child.try_wait().unwrap().is_none());
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&profile);
+        }
+
+        /// A holder whose launcher has ended (as a browser an earlier
+        /// Spotish left) is ended, and the profile is free again.
+        #[test]
+        fn ends_a_holder_whose_launcher_ended() {
+            let profile = std::env::temp_dir().join(format!("spotish-leftover-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&profile);
+            std::fs::create_dir_all(&profile).unwrap();
+            let lockfile = profile.join("lockfile");
+            std::fs::write(&lockfile, "").unwrap();
+            // cmd starts the holder and ends at once: the holder's launcher
+            // is gone, as an earlier Spotish is.
+            let file = lockfile.display();
+            let open = format!("$f=[IO.File]::Open('{file}','Open','ReadWrite','None'); Start-Sleep 30");
+            let line = format!("/C start \"\" /B powershell -NoProfile -Command \"{open}\"");
+            let status = Command::new("cmd").raw_arg(line).stdin(Stdio::null()).stdout(Stdio::null()).status().unwrap();
+            assert!(status.success());
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let holder = loop {
+                if let Some(holder) = lock_holder(&profile) {
+                    break holder;
+                }
+                assert!(Instant::now() < deadline, "the holder never opened the lockfile");
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            assert!(!launcher_runs(holder.pid));
+            assert!(end_leftover(&profile));
+            assert!(lock_holder(&profile).is_none());
+            let _ = std::fs::remove_dir_all(&profile);
         }
     }
 }
