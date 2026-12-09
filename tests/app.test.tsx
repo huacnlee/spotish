@@ -249,6 +249,25 @@ test("the sidebar folds away and comes back", async () => {
   await app.waitFor("Liked Songs");
 });
 
+test("opening Spotish again brings its hidden window back", async () => {
+  const app = await desktop();
+  await app.waitFor("Good evening, Ada");
+  const id = app.windowIds()[0];
+  const visible = () => app.window(id).state()?.visible;
+  expect(visible()).toBe(true);
+  // Close hides it (the tray keeps the app); a second launch reopens it.
+  await app.press("role:button[Close window]");
+  await until(() => visible() === false);
+  await app.reopen();
+  await until(() => visible() === true);
+});
+
+/** Waits up to two seconds for `ok`. */
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 50));
+  expect(ok()).toBe(true);
+}
+
 test("a small window is the mini player, and a large one the desktop again", async () => {
   const app = await desktop();
   await app.waitFor("Good evening, Ada");

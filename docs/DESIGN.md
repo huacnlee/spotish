@@ -245,7 +245,8 @@ Sidebar toggle · Back · Forward · (space) · Search · Premium · Close windo
 - **Premium** is a crown icon button with a tooltip, for free accounts, at
   every width. Signed out, it is a primary "Log in" button instead.
 - **Close window** (✕) closes the main window as the title bar's would: it
-  hides while the tray keeps the app, and the music plays on.
+  hides while the tray keeps the app, and the music plays on. Spotish runs
+  once: opening it again brings the window back (nsh.json `singleInstance`).
 - Phones and terminals use the stack's header.
 
 ### Mini player

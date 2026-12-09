@@ -147,6 +147,9 @@ export function installDesktopShell(opts: DesktopShellOptions): DesktopShell {
     win.show(); // Also restores it when minimized.
     win.focus();
   };
+  // Spotish runs once (`singleInstance` in nsh.json): opening it again, or
+  // the Dock's reopen, brings the window back, hidden or minimized.
+  cleanup(Application.on("reopen", showWindow));
 
   if (opts.hideOnClose !== false) {
     win.set({ closeOnPress: false });
