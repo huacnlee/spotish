@@ -248,6 +248,23 @@ Sidebar toggle · Back · Forward · (space) · Search · Premium · Close windo
   hides while the tray keeps the app, and the music plays on.
 - Phones and terminals use the stack's header.
 
+### Mini player
+
+`src/shells/mini.tsx`: a desktop window narrower than 480 or shorter than
+420 shows only what plays, as a small Now Playing. The music light fills the
+window; over it the cover, the title and artist with Like, the position and
+the transport. Wide and short (width ≥ 1.4 × height), the cover sits beside
+the rest and takes the whole height between the margins; otherwise it sits
+above them, up to 240. With no room for a 72pt cover it goes. One 16pt
+margin runs round the content and under the title bar.
+
+- The title bar is simpler and lower (36): the mark and the name (the name
+  from 320 wide), then the light menu and Expand, which makes the window
+  1100 × 760 again. The system's minimize and maximize go; only close stays.
+  Linux keeps its system bar, without those two buttons.
+- Now Playing closes as the window gets small; the desktop's shell comes
+  back as it grows.
+
 ### Phone
 
 `src/shells/phone.tsx`: one column, the mini player, and tabs (Home, Search,

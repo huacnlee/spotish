@@ -1,10 +1,10 @@
-// The app's entry: picks the shell for the window (desktop, phone or
-// terminal), and mounts what shows over every shell (Now Playing, About,
+// The app's entry: picks the shell for the window (desktop, mini player,
+// phone or terminal), and mounts what shows over every shell (Now Playing, About,
 // the sign-in prompt, the first-run sheet and the toasts) and the keyboard
 // shortcuts, and installs the desktop integration (`src/platform`). Pages
 // and state live under `src/`.
 
-import { cleanup, keymap, mount, View } from "nsh";
+import { cleanup, effect, keymap, mount, View } from "nsh";
 import { navStackPath, useNsMetry, useScreenTracking } from "nsmetry";
 import { layout } from "./src/components/layout";
 import { NowPlayingSheet } from "./src/components/player/now-playing";
@@ -13,6 +13,7 @@ import { TitleBar } from "./src/components/ui/title-bar";
 import { AboutDialog, FirstRunSheet, ShortcutsDialog, SigningInDialog } from "./src/pages/dialogs";
 import { bindRegionKeys, focusRegion } from "./src/components/ui/regions";
 import { DesktopShell } from "./src/shells/desktop";
+import { MiniShell } from "./src/shells/mini";
 import { PhoneShell } from "./src/shells/phone";
 import { TerminalShell } from "./src/shells/terminal";
 import { back, canBack, canForward, forward, HOME, nav, SEARCH, switchTo } from "./src/nav";
@@ -67,6 +68,7 @@ function installPlatform() {
     next,
     previous,
     showNowPlaying: () => setNowPlayingOpen(true),
+    mini: () => layout() === "mini",
   });
   installAppMenu(
     () => {
@@ -148,6 +150,11 @@ function Shortcuts() {
 
 function App() {
   installPlatform();
+  // The mini player is Now Playing already: the sheet closes as the window
+  // gets small.
+  effect(() => {
+    if (layout() === "mini") setNowPlayingOpen(false);
+  });
   // Anonymous screen views (`/home`, `/album`, never an id), sent in
   // batches and flushed when the app goes to the background or quits.
   useNsMetry(analytics);
@@ -156,12 +163,16 @@ function App() {
     <View class="flex-1 bg-sidebar">
       <Shortcuts />
       {/* The desktop shell keeps only its columns under the window controls
-          clear of them; the others start below the whole title bar. */}
-      <If when={layout() !== "desktop"}>
+          clear of them, and the mini player draws a simpler bar of its own;
+          the others start below the whole title bar. */}
+      <If when={layout() !== "desktop" && layout() !== "mini"}>
         <TitleBar />
       </If>
       <If when={layout() === "desktop"}>
         <DesktopShell />
+      </If>
+      <If when={layout() === "mini"}>
+        <MiniShell />
       </If>
       <If when={layout() === "phone"}>
         <PhoneShell />
@@ -174,7 +185,7 @@ function App() {
       <ShortcutsDialog />
       <SigningInDialog />
       <FirstRunSheet />
-      <Toaster bottomOffset={layout() === "desktop" ? 96 : 140} />
+      <Toaster bottomOffset={layout() === "desktop" ? 96 : layout() === "mini" ? 16 : 140} />
     </View>
   );
 }
