@@ -12,6 +12,7 @@ import { NSH_URL, openExternal, openPremium, REPO_URL, SPONSOR_URL, SPOTIFY_URL 
 import { setAboutOpen, setDrawerOpen } from "../../state/overlays";
 import { isCurrentContext, isPlayingContext, player } from "../../state/player";
 import { signedIn, signIn, signOut } from "../../state/session";
+import { canUpdate, checkNow } from "../../state/updates";
 import { ActionButton, Cover, focusRing, Hint, IconButton, keyRing, LAYER, menuItem, popupSurface, Pressable, terminal } from "../ui/controls";
 import { createListGroup, createListKeys, KEYS_VIEWABILITY, type ListGroup, type ListKeys } from "../ui/list-keys";
 import { ErrorState, LibrarySkeleton, Reveal } from "../ui/feedback";
@@ -395,8 +396,8 @@ async function confirmSignOut(): Promise<void> {
 }
 
 /** The user menu: who is signed in and on which plan, then Premium, Spotish
- * (its source, and sponsoring it) and NSH, the FPS monitor, and Exit; Log
- * out on the account's row. */
+ * (About, Check for Updates…, its source, and sponsoring it) and NSH, the
+ * FPS monitor, and Exit; Log out on the account's row. */
 function MenuEntries(props: { name: string; image: string }) {
   const premium = () => player().premium === true;
   return (
@@ -433,6 +434,10 @@ function MenuEntries(props: { name: string; image: string }) {
       <Entry icon="music" label="Spotify" external onSelect={() => openExternal(SPOTIFY_URL)} />
       <Separator />
       <Entry icon="info" label="About…" onSelect={() => setAboutOpen(true)} />
+      {/* The menu bar has it on macOS; Windows and Linux have only this menu. */}
+      <If when={canUpdate}>
+        <Entry icon="refresh" label="Check for Updates…" onSelect={() => checkNow(true)} />
+      </If>
       <Entry icon="github" label="GitHub" external onSelect={() => openExternal(REPO_URL)} />
       <Entry icon="heart" label="Sponsor" external onSelect={() => openExternal(SPONSOR_URL)} />
       <Entry icon="code" label="NSH" external onSelect={() => openExternal(NSH_URL)} />

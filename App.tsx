@@ -21,11 +21,9 @@ import { installAppMenu } from "./src/platform/app-menu";
 import { installDesktopShell } from "./src/platform/desktop";
 import { installMediaControls } from "./src/platform/media";
 import { followSystemTheme } from "./src/platform/theme";
-import { checkForUpdates } from "./src/platform/updater";
 import { positionAt } from "./src/backend/types";
 import { analytics, routePath } from "./src/state/analytics";
-import { isDemo } from "./src/state/engine";
-import { announce } from "./src/state/feedback";
+import { canUpdate, checkNow } from "./src/state/updates";
 import { openLyrics, setAboutOpen, setNowPlayingOpen, setShortcutsOpen } from "./src/state/overlays";
 import {
   controlsEnabled,
@@ -49,10 +47,6 @@ import { sidebarCollapsed, toggleSidebar } from "./src/state/sidebar";
 /** How often a long-running app looks for updates again. */
 const UPDATE_EVERY = 6 * 60 * 60 * 1000;
 
-/** Checks for updates; what it finds shows as a toast. `asked`: the user
- * chose Check for Updates…, so "up to date" shows too. */
-const checkNow = (asked = false) => void checkForUpdates({ notify: (message, action) => announce(message, action), asked });
-
 /** The desktop integration: the tray and hide-on-close, the application
  * menu, the system's media keys and Now Playing, Omarchy's theme, and
  * updates. Each piece does nothing where its platform has none; everything
@@ -74,7 +68,7 @@ function installPlatform() {
     () => {
       const p = player();
       return {
-        updates: !isDemo,
+        updates: canUpdate,
         signedIn: signedIn() === true,
         sidebar: { shown: layout() === "desktop", collapsed: sidebarCollapsed() },
         controls: controlsEnabled(),
@@ -128,7 +122,7 @@ function installPlatform() {
   });
   followSystemTheme();
   // The demo (tests, the web, phones) is no release to update.
-  if (!isDemo) {
+  if (canUpdate) {
     checkNow();
     const timer = setInterval(() => checkNow(), UPDATE_EVERY);
     cleanup(() => clearInterval(timer));
