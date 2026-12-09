@@ -40,6 +40,7 @@ import {
   PlayerSkipBackFilled,
   PlayerSkipForwardFilled,
   Power,
+  Refresh,
   Repeat,
   RepeatOnce,
   Search,
@@ -60,7 +61,7 @@ export type IconName =
   | "logIn" | "logOut" | "disc" | "clock" | "alert" | "close"
   | "sparkles" | "externalLink" | "info" | "github" | "code" | "check"
   | "sidebarCollapse" | "sidebarExpand" | "power" | "crown" | "activity" | "compass" | "microphone" | "folder"
-  | "arrowUp" | "arrowDown" | "expand";
+  | "arrowUp" | "arrowDown" | "expand" | "refresh";
 
 // Tabler Icons: Outline, and Filled for the transport and the liked heart.
 const GLYPHS: Record<IconName, string> = {
@@ -107,6 +108,7 @@ const GLYPHS: Record<IconName, string> = {
   arrowUp: ArrowNarrowUp,
   arrowDown: ArrowNarrowDown,
   expand: ArrowsDiagonal,
+  refresh: Refresh,
 };
 
 /** The width of the outline glyphs' lines, of their 24 units. */
