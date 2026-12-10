@@ -37,10 +37,10 @@ jobs:
         with:
           node-version: 22
 
-      # The CLI of the commit Cargo.lock pins: the tag's prebuilt CLI while the tag still points there, otherwise one
-      # built from that commit (`nightly` moves every night).
-      - name: Install the locked NSH CLI
-        run: bash .github/install-nsh.sh
+      - name: Setup NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: v0.9.0
 
       # Reject a CLI that differs from the locked runtime.
       - name: Compare the CLI with the locked NSH
