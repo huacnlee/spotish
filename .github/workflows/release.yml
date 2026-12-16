@@ -69,6 +69,8 @@ jobs:
         run: |
           args=(--build "$GITHUB_RUN_NUMBER")
           [ "$GITHUB_REF_TYPE" != tag ] || args+=(--app-version "${GITHUB_REF_NAME#v}")
+          # NSH 0.10 leaves the app unsigned (and skips the update archive) without --sign.
+          [ "$TARGET" != macos ] || args+=(--sign -)
           out="$RUNNER_TEMP/out"
           mkdir -p assets
           nsh package --target "$TARGET" -o "$out" "${args[@]}"
