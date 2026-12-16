@@ -16,31 +16,28 @@ demand play, skips) will not be merged. Point listeners to Spotify Premium inste
 
 1. **Rust** through [rustup](https://rustup.rs), and on Linux GTK 4.14+ development packages (see NSH's
    [installation guide](https://nsh.dev/docs/installation.md)).
-2. **The `nsh` CLI built from the NSH commit in `Cargo.lock`.** The app follows an NSH release tag (now `v0.9.0`).
+2. **The `nsh` CLI of the NSH release in `Cargo.lock`.** The app follows an NSH release (now `0.10.0`).
    Install that release's build:
 
    ```sh
-   curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
+   curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.10.0 sh
    nsh --version
    ```
 
-   `nsh --version` prints the commit in parentheses; it must be the start of the one after `#` in `Cargo.lock`'s
-   `nsh-core` entry. When the app follows `nightly` and that tag has moved on, build the CLI from the locked commit
-   instead, as CI does with `.github/install-nsh.sh`, or update the lockfile (see below).
+   `nsh --version` prints the release first; it must equal the `version` of `Cargo.lock`'s `nsh-core` entry.
 
-   On Windows: `$env:NSH_VERSION="v0.9.0"; irm https://nsh.dev/install.ps1 | iex`.
+   On Windows: `$env:NSH_VERSION="v0.10.0"; irm https://nsh.dev/install.ps1 | iex`.
 
 3. **A browser with Widevine**: Google Chrome, Chromium, Microsoft Edge or Brave. Only needed to play music, not for
    demo mode or the tests.
 
 ### How Spotish depends on NSH
 
-`Cargo.toml` pins NSH's crates to a Git tag: a release such as `v0.9.0`, or `nightly`. `Cargo.lock` holds the exact commit.
-CI and release packaging run `.github/install-nsh.sh`: it installs the prebuilt CLI of that tag while the tag still
-points at the locked commit, and otherwise builds the CLI from the locked commit. Both workflows then reject a CLI
-whose commit differs from the lockfile. To move to a newer NSH, update the lockfile
-(`cargo update -p nsh-core -p nsh-engine -p nsh-testing`) and run the checks below; to move to a release, change the
-tag in `Cargo.toml` too.
+`Cargo.toml` pins NSH's crates (`nsh-core`, and `nsh-engine` and `nsh-testing` for the tests) to one crates.io
+release, such as `0.10.0`. CI and release packaging install that release's prebuilt CLI with `native-shell/setup-nsh`
+and reject a CLI whose version differs from `nsh-core` in `Cargo.lock`. To move to a newer NSH, change the version of
+the three crates in `Cargo.toml`, the `version:` of `setup-nsh` in both workflows and the version in this file and the
+README, run `cargo update -p nsh-core -p nsh-engine -p nsh-testing`, then run the checks below.
 
 To work against a local NSH checkout instead (for example while changing NSH itself), point the `nsh-*` lines at it
 with `path = "../nsh/crates/nsh-core"` (and so on) and use a CLI built from that checkout. Do not commit that change:

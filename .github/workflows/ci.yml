@@ -40,19 +40,16 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: v0.9.0
+          version: v0.10.0
 
-      # Reject a CLI that differs from the locked runtime.
+      # Reject a CLI from a different NSH release than the locked crates.
       - name: Compare the CLI with the locked NSH
         run: |
-          cli="$(nsh --version | sed -n 's/.*(\([0-9a-f]\{7,\}\)[ )].*/\1/p')"
-          locked="$(grep -A2 '^name = "nsh-core"$' Cargo.lock | sed -n 's/^source = ".*#\([0-9a-f]*\)"$/\1/p')"
+          cli="$(nsh --version | sed -n 's/^nsh \([0-9][^ ]*\) .*/\1/p')"
+          locked="$(grep -A1 '^name = "nsh-core"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p' | sort -u)"
           echo "nsh CLI: $cli, Cargo.lock: $locked"
-          [ -n "$cli" ] && [ -n "$locked" ] || exit 1
-          case "$locked" in
-            "$cli"*) ;;
-            *) echo "::error::NSH CLI ($cli) differs from Cargo.lock ($locked)."; exit 1 ;;
-          esac
+          [ -n "$cli" ] && [ -n "$locked" ] || { echo "::error::Could not read the CLI or the locked NSH version."; exit 1; }
+          [ "$cli" = "$locked" ] || { echo "::error::NSH CLI ($cli) differs from Cargo.lock ($locked)."; exit 1; }
 
       - name: nsh check
         run: nsh check
