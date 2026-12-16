@@ -27,7 +27,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # The registry, the NSH Git checkout and target/ (the app's crate and
+      # The registry and target/ (the app's crate and
       # the hosts nsh generates for it).
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
