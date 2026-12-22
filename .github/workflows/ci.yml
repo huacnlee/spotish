@@ -32,7 +32,9 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ext/spotish-native
+          workspaces: |
+            ext/spotish-native
+            .nsh/rust-describe -> ../../target
 
       - name: Setup Node
         uses: actions/setup-node@v4
