@@ -14,11 +14,12 @@
 // setLiked, playContext and playTrack (E_AD).
 //
 // SINGLE SOURCE OF TRUTH. This file is what the Rust engine `include_str!`s
-// (src/spotify/session.rs). `src/bridge/source.ts` is GENERATED from it so the
-// OTA-updatable TSX bundle can carry a newer bridge (`setBridge(BRIDGE_SOURCE)`):
+// (ext/spotish-native/src/spotify/bridge.rs). `src/bridge/source.ts` is
+// GENERATED from it so the OTA-updatable TSX bundle can carry a newer bridge
+// (`setBridge(BRIDGE_SOURCE)`):
 //   node src/bridge/gen-source.mjs           # regenerate source.ts
 //   node src/bridge/gen-source.mjs --check   # fail if source.ts is stale
-//   node --test src/bridge/tests/            # unit tests (also check the sync)
+//   node --test tests/bridge/                # unit tests (also check the sync)
 // Bump REVISION when the behavior changes: a bridge only replaces an installed
 // one of the same or an older revision. To hot-swap, the engine runs
 // `window.__spotish.dispose(); delete window.__spotish;` and then the new
@@ -445,8 +446,8 @@
   };
 
   // --- Normalizing what the queries answer ----------------------------------
-  // Into the few shapes the app shows (src/ui/types.ts, src/spotify/model.rs):
-  // items (playlists, albums, artists, shows) and tracks.
+  // Into the few shapes the app shows (src/backend/types.ts,
+  // ext/spotish-native/src/spotify/model.rs): items (playlists, albums, artists, shows) and tracks.
 
   const pickImage = (sources, prefer = 300) => {
     if (!sources || !sources.length) return "";

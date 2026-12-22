@@ -16,7 +16,7 @@ demand play, skips) will not be merged. Point listeners to Spotify Premium inste
 
 1. **Rust** through [rustup](https://rustup.rs), and on Linux GTK 4.14+ development packages (see NSH's
    [installation guide](https://nsh.dev/docs/installation.md)).
-2. **The `nsh` CLI of the NSH release in `Cargo.lock`.** The app follows an NSH release (now `0.10.0`).
+2. **The `nsh` CLI of the NSH release in `ext/spotish-native/Cargo.lock`.** The app follows an NSH release (now `0.10.0`).
    Install that release's build:
 
    ```sh
@@ -33,11 +33,11 @@ demand play, skips) will not be merged. Point listeners to Spotify Premium inste
 
 ### How Spotish depends on NSH
 
-`Cargo.toml` pins NSH's crates (`nsh-core`, and `nsh-engine` and `nsh-testing` for the tests) to one crates.io
+`ext/spotish-native/Cargo.toml` pins NSH's crates (`nsh-core`, and `nsh-engine` and `nsh-testing` for the tests) to one crates.io
 release, such as `0.10.0`. CI and release packaging install that release's prebuilt CLI with `native-shell/setup-nsh`
 and reject a CLI whose version differs from `nsh-core` in `Cargo.lock`. To move to a newer NSH, change the version of
 the three crates in `Cargo.toml`, the `version:` of `setup-nsh` in both workflows and the version in this file and the
-README, run `cargo update -p nsh-core -p nsh-engine -p nsh-testing`, then run the checks below.
+README, run in `ext/spotish-native` `cargo update -p nsh-core -p nsh-engine -p nsh-testing`, then run the checks below.
 
 To work against a local NSH checkout instead (for example while changing NSH itself), point the `nsh-*` lines at it
 with `path = "../nsh/crates/nsh-core"` (and so on) and use a CLI built from that checkout. Do not commit that change:
@@ -67,21 +67,21 @@ Run these before opening a PR; CI runs the same (`.github/workflows/ci.yml`):
 - `nsh check`: `cargo check --all-targets`, then `tsc`.
 - `nsh build`: describes the crate and bundles the TSX (bundler diagnostics).
 - `nsh test`: `cargo test`, then the `*.test.tsx` files headless.
-- `cargo test`: the Rust crate alone.
+- `cargo test --manifest-path ext/spotish-native/Cargo.toml`: the Rust crate alone.
 - `node --check src/bridge/bridge.js`: checks that the bridge parses.
-- `node --test src/bridge/*.test.mjs`: the bridge's tests, when present.
+- `node --test tests/bridge/*.test.mjs`: the bridge's tests.
 
 ```sh
 nsh check
 nsh build
 nsh test
-cargo test
+cargo test --manifest-path ext/spotish-native/Cargo.toml
 node --check src/bridge/bridge.js
-node --test src/bridge/*.test.mjs
+node --test tests/bridge/*.test.mjs
 ```
 
 Tests never need a Spotify account or the network: test the engine on recorded bridge payloads
-(`src/spotify/fixtures/`), and the interface against demo data. If a test runs something that makes temporary
+(`ext/spotish-native/src/spotify/fixtures/`), and the interface against demo data. If a test runs something that makes temporary
 directories, point `TMPDIR` outside the repository.
 
 ## Commits and pull requests
@@ -103,13 +103,13 @@ requests:
 
   | Area | What it covers |
   | --- | --- |
-  | `engine` | The Rust engine: the browser, CDP and the session (`src/spotify/`, `src/exports.rs`) |
+  | `engine` | The Rust engine: the browser, CDP and the session (`ext/spotish-native/src/spotify/`, `ext/spotish-native/src/exports.rs`) |
   | `bridge` | The script that drives the web player (`src/bridge/`) |
-  | `audio` | The audio meter (`src/audio.rs`, `src/platform/audio.ts`) |
-  | `media` | The system's media controls and keys (`src/media.rs`, `src/platform/media.ts`) |
-  | `theme` | The system theme and the color tokens (`src/theme.rs`, `theme.json`) |
+  | `audio` | The audio meter (`ext/spotish-native/src/audio.rs`, `src/platform/audio.ts`) |
+  | `media` | The system's media controls and keys (`ext/spotish-native/src/media.rs`, `src/platform/media.ts`) |
+  | `theme` | The system theme and the color tokens (`ext/spotish-native/src/theme.rs`, `theme.json`) |
   | A screen or component | A part of the interface, in snake case: `player`, `now_playing`, `lyrics`, `sidebar`, `header`, `home`, `search`, `collection`, `nav`, `ui` (the shared controls) |
-  | `desktop`, `phone`, `tui` | One shell (`src/shells/`) |
+  | `desktop`, `phone`, `tui` | One shell (`src/workspace/`) |
   | `data` | Queries and the cache (`src/data/`) |
   | `ci`, `release` | The workflows: checks, and packaging and publishing |
   | `website`, `docs`, `tests` | The site, the documentation, the tests alone |
@@ -124,35 +124,39 @@ requests:
 
 ## Project layout
 
-Rust (the engine):
+The folders follow [Nex](https://github.com/huacnlee/nex), as in the other NSH apps:
 
-- `src/spotify/` — runs and drives Spotify's web player in your browser over the DevTools protocol (browser discovery
-  and launch, the CDP connection, the session), the typed models of what it returns, and demo data.
-- `src/exports.rs` — what the engine exports to TSX (`#[class]` classes and `JsObject` types). This is the only
-  door between Rust and TSX; keep it typed.
-- `src/lib.rs` — the crate root.
+```text
+App.tsx                 the app root: picks the shell, mounts the overlays, shortcuts
+theme.json              the color tokens, light and dark. Draw with tokens, never raw colors
+src/ui/                 the design system: tokens, icons, controls, menus, motion. Wrap each `nsh/base` component once here
+src/workspace/          the shells (desktop, mini, phone, terminal) and what they are made of: sidebar, header, page
+src/pages/              Home, Search and collections
+src/library/            cards, track lists and their sorting
+src/player/             the player bar, Now Playing, lyrics, shared pieces (transport, seek bar, like)
+src/overlays/           what opens over every page: About, shortcuts, the sign-in prompt, the first-run sheet
+src/state/              the stores (engine, player, session, feedback), the one owner of what the backend reports; navigation
+src/backend/            the `Backend` interface and its implementations: the engine (desktop, TUI), demo data (Web, mobile, tests)
+src/data/               data loading and the cache (keyed by account, cleared on sign-out)
+src/platform/           platform integrations: tray, app menu, media keys, system theme, updater
+src/bridge/             bridge.js, the script installed in the web player, and the TSX copy generated from it
+ext/spotish-native/     the Rust engine
+assets/icon/            the app icon
+tests/                  the app's flows on the demo backend, unit tests, the bridge's tests, opt-in benchmarks
+docs/DESIGN.md          the design
+website/                the website, and the installers it serves
+```
 
-The bridge:
+In the engine (`ext/spotish-native/src/`):
 
-- `src/bridge/bridge.js` — the script installed in the web player. It reads what the player uses to talk to Spotify
-  and reports the player's state. Every selector and query name of the web player is read in this one file, so a
-  change to Spotify's web player is mended here. Its tests sit beside it as `*.test.mjs`.
+- `spotify/` runs and drives Spotify's web player in your browser over the DevTools protocol (browser discovery and
+  launch, the CDP connection, the session), the typed models of what it returns, and demo data.
+- `exports.rs` is what the engine exports to TSX (`#[class]` classes and `JsObject` types). This is the only door
+  between Rust and TSX; keep it typed.
 
-TSX (the interface), from `App.tsx`:
-
-- `src/backend/` — the `Backend` interface and its implementations: the engine (desktop, TUI), demo data (Web, mobile,
-  tests) and, later, a remote control for a desktop Spotish.
-- `src/state/` — the app's stores (engine, player, session, feedback), the one owner of what the backend reports.
-- `src/data/` — data loading and the cache (keyed by account, cleared on sign-out).
-- `src/components/` — the app's own components: theme-token styling, icons, controls, and shared player pieces
-  (transport, seek bar, like). Wrap each `nsh/base` component once here.
-- `src/pages/` — Home, Search, Library, collections, Now Playing, About.
-- `src/shells/` — Desktop, Phone and Terminal shells that arrange the pages.
-- `src/platform/` — platform integrations (tray, media keys, system theme).
-- `src/nav.ts` — navigation: a stack of pages that keep their scroll, with back.
-- `theme.json` — the color tokens, light and dark. Draw with tokens, never raw colors.
-- `tests/` — the app's flows on the demo backend (`app.test.tsx`), the opt-in benchmarks (`bench.test.tsx`), and the
-  Rust tests.
+`src/bridge/bridge.js` reads what the player uses to talk to Spotify and reports the player's state. Every selector and
+query name of the web player is read in this one file, so a change to Spotify's web player is mended here. The engine
+embeds it; after editing it, run `node src/bridge/gen-source.mjs`.
 
 The website (`website/`, Astro) is separate: `cd website && bun install && bun run build`. It also serves the
 installers, `website/public/install.sh` and `install.ps1`.

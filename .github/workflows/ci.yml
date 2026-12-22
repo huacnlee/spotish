@@ -31,6 +31,8 @@ jobs:
       # the hosts nsh generates for it).
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ext/spotish-native
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -46,7 +48,7 @@ jobs:
       - name: Compare the CLI with the locked NSH
         run: |
           cli="$(nsh --version | sed -n 's/^nsh \([0-9][^ ]*\) .*/\1/p')"
-          locked="$(grep -A1 '^name = "nsh-core"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p' | sort -u)"
+          locked="$(grep -A1 '^name = "nsh-core"$' ext/spotish-native/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p' | sort -u)"
           echo "nsh CLI: $cli, Cargo.lock: $locked"
           [ -n "$cli" ] && [ -n "$locked" ] || { echo "::error::Could not read the CLI or the locked NSH version."; exit 1; }
           [ "$cli" = "$locked" ] || { echo "::error::NSH CLI ($cli) differs from Cargo.lock ($locked)."; exit 1; }
@@ -58,21 +60,16 @@ jobs:
         run: nsh build
 
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --manifest-path ext/spotish-native/Cargo.toml --all-targets -- -D warnings
 
       - name: nsh test
         run: nsh test
 
       - name: cargo test
-        run: cargo test
+        run: cargo test --manifest-path ext/spotish-native/Cargo.toml
 
       - name: Bridge
         run: |
           node --check src/bridge/bridge.js
-          shopt -s nullglob
-          tests=(src/bridge/*.test.mjs)
-          if [ ${#tests[@]} -gt 0 ]; then
-            node --test "${tests[@]}"
-          else
-            echo "No bridge tests."
-          fi
+          node src/bridge/gen-source.mjs --check
+          node --test tests/bridge/*.test.mjs

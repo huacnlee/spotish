@@ -1,15 +1,15 @@
 // Home: the greeting, then the sections of the day.
 
 import { List, Text, untracked, View } from "nsh";
-import { pageEnd, playerOverlap } from "../components/layout";
+import { pageEnd, playerOverlap } from "../workspace/layout";
 import { homeQuery } from "../data/queries";
-import { CardRow } from "../components/library/cards";
-import { CardsSkeleton, ErrorState, Reveal } from "../components/ui/feedback";
-import { terminal } from "../components/ui/controls";
-import { createListWave, enter, waveDelay } from "../components/ui/motion";
-import { createListGroup, KEYS_VIEWABILITY } from "../components/ui/list-keys";
-import { currentRoute, rootOpens } from "../nav";
-import { AppPage } from "../components/page";
+import { CardRow } from "../library/cards";
+import { CardsSkeleton, ErrorState, Reveal } from "../ui/feedback";
+import { terminal } from "../ui/controls";
+import { createListWave, enter, waveDelay } from "../ui/motion";
+import { createListGroup, KEYS_VIEWABILITY } from "../ui/list-keys";
+import { currentRoute, rootOpens } from "../state/nav";
+import { AppPage } from "../workspace/page";
 
 /** The greeting. It rises in only when made with `entrance` (the page
  * opening): made again as the list's header, it just shows. */

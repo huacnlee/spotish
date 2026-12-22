@@ -1,6 +1,6 @@
 // Maps a system palette (an Omarchy theme's `colors.toml`) onto Spotish's
 // semantic tokens (theme.json). Pure: no NSH imports, so it is tested
-// headless with the palettes in ./fixtures.
+// headless with the palettes in tests/fixtures.
 //
 // Omarchy names its colors by role (`background`, `foreground`, `accent`,
 // `selection`, `muted`, `*_background`, `*_foreground`, the ANSI names), but

@@ -4,22 +4,22 @@
 import { effect, resource, Scroll, token, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import type { SearchResults } from "../backend/types";
-import { AppPage } from "../components/page";
-import { pageEnd, wideTracks } from "../components/layout";
-import { CardRow } from "../components/library/cards";
-import { TrackHeader, TrackRow } from "../components/library/tracks";
-import { SectionTitle, terminal } from "../components/ui/controls";
-import { EmptyState, ErrorState, Reveal, SearchSkeleton, Spinner } from "../components/ui/feedback";
-import { createListWave } from "../components/ui/motion";
-import { createListGroup, createListKeys } from "../components/ui/list-keys";
-import { currentRoute, rootOpens } from "../nav";
-import { Icon } from "../components/ui/icons";
+import { AppPage } from "../workspace/page";
+import { pageEnd, wideTracks } from "../workspace/layout";
+import { CardRow } from "../library/cards";
+import { TrackHeader, TrackRow } from "../library/tracks";
+import { SectionTitle, terminal } from "../ui/controls";
+import { EmptyState, ErrorState, Reveal, SearchSkeleton, Spinner } from "../ui/feedback";
+import { createListWave } from "../ui/motion";
+import { createListGroup, createListKeys } from "../ui/list-keys";
+import { currentRoute, rootOpens } from "../state/nav";
+import { Icon } from "../ui/icons";
 import { backend } from "../state/engine";
 import { playTrack } from "../state/player";
 import { dataEpoch, ready } from "../state/session";
 
 import { query } from "../state/search";
-import { layout } from "../components/layout";
+import { layout } from "../workspace/layout";
 
 /** Milliseconds of quiet typing before a search runs. */
 const DEBOUNCE = 280;

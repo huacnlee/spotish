@@ -102,10 +102,10 @@ Rules:
 
 On Omarchy the app takes the current theme's colours and appearance and
 changes with it live (`src/platform/theme.ts`, read and watched in Rust by
-`src/theme.rs`). Elsewhere `theme.json` applies. This is intentional: design
+`ext/spotish-native/src/theme.rs`). Elsewhere `theme.json` applies. This is intentional: design
 for any palette, not only the defaults.
 
-The mapping (`src/platform/palette.ts`, tested against `src/platform/fixtures`)
+The mapping (`src/platform/palette.ts`, tested against `tests/fixtures`)
 trusts only the theme's `background`, `foreground`, `accent` and `red`, and
 derives every other role by mixing, with contrast checks:
 
@@ -142,7 +142,7 @@ warns about a missing font).
 | A collection's kind | `text-xs font-semibold uppercase tracking-wider` |
 
 - Times and counts are monospace with tabular figures (`Digits`,
-  `src/components/ui/digits.tsx`), so they don't jitter as they count.
+  `src/ui/digits.tsx`), so they don't jitter as they count.
 - Words that are only read can be selected and copied: Now Playing's title
   and artist, a collection's header, About. Rows and buttons cannot.
 
@@ -176,13 +176,13 @@ cover sits 14pt from every edge of its 72pt pill.
 ## Surfaces and elevation
 
 - **Page**: `bg-sidebar`, flat. NSH's Linux navigation stack paints pages
-  libadwaita grey, so every page is an `AppPage` (`src/components/page.tsx`),
+  libadwaita grey, so every page is an `AppPage` (`src/workspace/page.tsx`),
   which covers it.
 - **Panel**: `bg-card`, a 1px `border`, `--radius-panel`. No shadow.
 - **Player bar**: an opaque `player` surface with a 1px `white/10` rim and
   `shadow-xl`, floating over the pages. Not glass: it does not sample what is
   behind it (that would cost a picture of the page on every scroll frame).
-- **Popup**: `popupSurface` in `src/components/ui/controls.tsx`:
+- **Popup**: `popupSurface` in `src/ui/controls.tsx`:
   `--radius-card`, `border`, `bg-popover`, `p-1`, `shadow-lg`.
 - **Dialog**: `bg-popover`, `--radius-panel`, `shadow-2xl`, `max-w-md`, over a
   `shell/80` scrim.
@@ -193,12 +193,12 @@ cover sits 14pt from every edge of its 72pt pill.
 
 ## Layout
 
-The shell is chosen by `layout()` (`src/components/layout.ts`): desktop,
+The shell is chosen by `layout()` (`src/workspace/layout.ts`): desktop,
 phone or terminal. A desktop app keeps the desktop layout at any window size.
 
 ### Desktop
 
-`src/shells/desktop.tsx`: the sidebar down the left, the pages on the right,
+`src/workspace/desktop.tsx`: the sidebar down the left, the pages on the right,
 the player bar floating over the pages' bottom (`inset-x-3 bottom-1`).
 
 | Window width | Sidebar |
@@ -220,7 +220,7 @@ the player bar floating over the pages' bottom (`inset-x-3 bottom-1`).
 
 ### Title bar
 
-`src/components/ui/title-bar.tsx`, `nsh.json` (`titleBar: hidden`, 40 high).
+`src/ui/title-bar.tsx`, `nsh.json` (`titleBar: hidden`, 40 high).
 
 - **macOS and Windows**: the app draws its own 40pt bar across the top: the
   mark (18pt) and "Spotish" (`text-sm font-semibold`), clear of the traffic
@@ -235,7 +235,7 @@ the player bar floating over the pages' bottom (`inset-x-3 bottom-1`).
 
 ### Page header
 
-`src/components/header.tsx`, at least 56pt, inside the page on desktops:
+`src/workspace/header.tsx`, at least 56pt, inside the page on desktops:
 
 Sidebar toggle · Back · Forward · (space) · Search · Premium · Close window
 
@@ -251,7 +251,7 @@ Sidebar toggle · Back · Forward · (space) · Search · Premium · Close windo
 
 ### Mini player
 
-`src/shells/mini.tsx`: a desktop window narrower than 480 or shorter than
+`src/workspace/mini.tsx`: a desktop window narrower than 480 or shorter than
 420 shows only what plays, as a small Now Playing. The music light fills the
 window; over it the cover, the title and artist with Like, the position and
 the transport. Wide and short (width ≥ 1.4 × height), the cover sits beside
@@ -268,14 +268,14 @@ margin runs round the content and under the title bar.
 
 ### Phone
 
-`src/shells/phone.tsx`: one column, the mini player, and tabs (Home, Search,
+`src/workspace/phone.tsx`: one column, the mini player, and tabs (Home, Search,
 Library). Library opens the whole sidebar as a left drawer (320 wide). iOS
 and Android use the system's tab bar and header; the web draws its own tabs
 on `player`. A browser page narrower than 640 gets this layout too.
 
 ### Terminal
 
-`src/shells/terminal.tsx`: Cells and text. The sidebar's rows in the left
+`src/workspace/terminal.tsx`: Cells and text. The sidebar's rows in the left
 quarter, the page beside it, the player's two rows along the bottom; toasts
 take the status line. No images, gradients, shadows or point widths:
 icon-only controls show bracketed labels (`[Play]`, `[Prev]`), covers take no
@@ -312,7 +312,7 @@ sidebar less the panel's 8 + 1 each side), so it lines up edge to edge.
 
 ### Cards
 
-`src/components/library/cards.tsx`.
+`src/library/cards.tsx`.
 
 - 144 wide in a row, padded 10, `--radius-card`; name `text-sm
   font-semibold` (one line), subtitle `text-xs` muted (two lines).
@@ -332,7 +332,7 @@ sidebar less the panel's 8 + 1 each side), so it lines up edge to edge.
 
 ### Track rows
 
-`src/components/library/tracks.tsx`: 48 high, `--radius`, inset 12 from the
+`src/library/tracks.tsx`: 48 high, `--radius`, inset 12 from the
 page: number (24 wide; a play glyph on hover; the playing bars on the current
 track), a 36pt cover, title and artists (an Explicit badge), the album above
 1100pt, and the length (48 wide, `Digits`). Unplayable tracks at 45%.
@@ -349,7 +349,7 @@ header starts 30pt in). Phones stack it, centred, the cover up to 160 wide.
 
 ### Buttons
 
-`src/components/ui/controls.tsx`.
+`src/ui/controls.tsx`.
 
 - `IconButton`: borderless, a disc of size + 16 (18pt glyph, 34pt target).
   The glyph is at 70% and brightens on hover. A toggle that is on draws the
@@ -378,7 +378,7 @@ replaces.
 
 ### Player bar (desktop)
 
-`src/components/player/player-bar.tsx`. A 72-high pill over the pages, the
+`src/player/player-bar.tsx`. A 72-high pill over the pages, the
 music light inside it. Its layout follows the pages' width (the window less
 the sidebar):
 
@@ -400,7 +400,7 @@ cover, title, artist, a 36pt play button. It opens Now Playing.
 
 ### Now Playing
 
-`src/components/player/now-playing.tsx`. A full-screen bottom sheet on
+`src/player/now-playing.tsx`. A full-screen bottom sheet on
 `bg-sidebar`, controls laid directly on the page: no floating card or glass.
 
 - The music light is the page's background and lead, rising from the bottom
@@ -428,7 +428,7 @@ cover, title, artist, a 36pt play button. It opens Now Playing.
 
 ### Dialogs and sheets
 
-`src/components/ui/overlays.tsx`, `src/pages/dialogs.tsx`.
+`src/ui/overlays.tsx`, `src/overlays/dialogs.tsx`.
 
 - Dialogs (About, Log in to Spotify): centred, `max-w-md`, a ✕ at the top
   right. Escape, back and the scrim close them unless the flow forbids it
@@ -439,7 +439,7 @@ cover, title, artist, a 36pt play button. It opens Now Playing.
 
 ### Feedback
 
-`src/components/ui/feedback.tsx`.
+`src/ui/feedback.tsx`.
 
 - Toasts: bottom right (bottom centre under 640), above the player (96pt on
   desktops, 140 on phones). Swipe right to dismiss; an action is a small
@@ -453,14 +453,14 @@ cover, title, artist, a 36pt play button. It opens Now Playing.
 
 ### Icons
 
-`src/components/ui/icons.tsx`: [Tabler Icons](https://tabler.io/icons) from
+`src/ui/icons.tsx`: [Tabler Icons](https://tabler.io/icons) from
 nsh-icon's `nsh-icon-tabler` (MIT). Outline at a 1.5pt stroke; Filled for the
 transport (play, pause, skip) and the heart. One family; a missing glyph comes
 from Tabler, never drawn by hand or as a character. Drawn by nsh-icon's `Icon`
 in a token's text colour. Sizes: 18 in controls, 22 for sidebar nav and Now Playing, 24 for
 phone tabs, 16 in menus, 12–14 for marks (check, ↗, chevron).
 
-The playing mark (`src/components/ui/playing.tsx`) is three bars drawn by a
+The playing mark (`src/ui/playing.tsx`) is three bars drawn by a
 shader, bouncing with the music's bass, mids and treble; short and still when
 paused or with reduced motion.
 
@@ -474,7 +474,7 @@ is as tall as both lines (44); in the title bar, 18.
 
 ## The music light
 
-`src/components/ui/toolbar-fx.tsx` (`PlayerGlass` in the bar, `MusicLight`
+`src/ui/toolbar-fx.tsx` (`PlayerGlass` in the bar, `MusicLight`
 in Now Playing).
 
 - **Colour from the cover.** A palette is extracted from the cover
@@ -502,7 +502,7 @@ in Now Playing).
 
 ### Tokens
 
-`src/components/ui/tokens.ts`; change a value there, not in a component.
+`src/ui/tokens.ts`; change a value there, not in a component.
 
 | Token | Value | For |
 |---|---|---|
@@ -561,7 +561,7 @@ unliking dips the heart (0.95, 180ms). Nothing plays on a track change.
   scrolled into view later come in on their own with up to 60ms jitter. Each
   item comes in once per entry; a recycled cell, a re-render or a playback
   tick plays nothing. Shared code: `WAVE`, `createListWave`,
-  `listItemEntrance` in `src/components/ui/motion.ts`.
+  `listItemEntrance` in `src/ui/motion.ts`.
 
 ### Surfaces
 
@@ -570,7 +570,7 @@ unliking dips the heart (0.95, 180ms). Nothing plays on a track change.
   follows the list's scroll natively and is clipped by the panel. With no
   selection in a panel it fades away; between panels one fades out as the
   other fades in.
-- **Menus**: transitions.dev's "Dropdown menu morph" (`src/components/ui/menu.ts`).
+- **Menus**: transitions.dev's "Dropdown menu morph" (`src/ui/menu.ts`).
   The popup grows out of the trigger's nearest corner, slid 8pt toward it,
   from 0.97 and 2px blur, fading in over 360ms on
   `cubic-bezier(0.34, 1.25, 0.64, 1)`; it leaves the same way in 240ms without

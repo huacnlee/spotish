@@ -5,28 +5,28 @@
 
 import { effect, List, type ListRef, reduceMotion, Text, untracked, View } from "nsh";
 import type { Collection } from "../backend/types";
-import { AppPage } from "../components/page";
-import { layout, pageEnd, playerOverlap, wideTracks } from "../components/layout";
-import { CardGrid } from "../components/library/cards";
-import { sortTracks, trackReversed, trackSort, trackView } from "../components/library/track-sort";
-import { TrackSortMenu } from "../components/library/track-sort-menu";
-import { TrackHeader, TrackRow } from "../components/library/tracks";
+import { AppPage } from "../workspace/page";
+import { layout, pageEnd, playerOverlap, wideTracks } from "../workspace/layout";
+import { CardGrid } from "../library/cards";
+import { sortTracks, trackReversed, trackSort, trackView } from "../library/track-sort";
+import { TrackSortMenu } from "../library/track-sort-menu";
+import { TrackHeader, TrackRow } from "../library/tracks";
 import {
   Cover,
   keyRing,
   PlayButton,
   SectionTitle,
   terminal,
-} from "../components/ui/controls";
-import { AFTER_REVEAL, createListWave, enter } from "../components/ui/motion";
-import { createListGroup, createListKeys, KEYS_VIEWABILITY, type ListGroup } from "../components/ui/list-keys";
-import { currentRoute, rootOpens } from "../nav";
+} from "../ui/controls";
+import { AFTER_REVEAL, createListWave, enter } from "../ui/motion";
+import { createListGroup, createListKeys, KEYS_VIEWABILITY, type ListGroup } from "../ui/list-keys";
+import { currentRoute, rootOpens } from "../state/nav";
 import {
   EmptyState,
   ErrorState,
   CollectionSkeleton,
   Reveal,
-} from "../components/ui/feedback";
+} from "../ui/feedback";
 import { collectionQuery } from "../data/queries";
 import { isCurrentTrack, isPlayingContext, playFrom, rememberTracks, toggleCollection } from "../state/player";
 import { ready } from "../state/session";

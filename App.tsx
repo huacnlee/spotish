@@ -6,17 +6,17 @@
 
 import { cleanup, effect, keymap, mount, View } from "nsh";
 import { navStackPath, useNsMetry, useScreenTracking } from "nsmetry";
-import { layout } from "./src/components/layout";
-import { NowPlayingSheet } from "./src/components/player/now-playing";
-import { Toaster } from "./src/components/ui/feedback";
-import { TitleBar } from "./src/components/ui/title-bar";
-import { AboutDialog, FirstRunSheet, ShortcutsDialog, SigningInDialog } from "./src/pages/dialogs";
-import { bindRegionKeys, focusRegion } from "./src/components/ui/regions";
-import { DesktopShell } from "./src/shells/desktop";
-import { MiniShell } from "./src/shells/mini";
-import { PhoneShell } from "./src/shells/phone";
-import { TerminalShell } from "./src/shells/terminal";
-import { back, canBack, canForward, forward, HOME, nav, SEARCH, switchTo } from "./src/nav";
+import { layout } from "./src/workspace/layout";
+import { NowPlayingSheet } from "./src/player/now-playing";
+import { Toaster } from "./src/ui/feedback";
+import { TitleBar } from "./src/ui/title-bar";
+import { AboutDialog, FirstRunSheet, ShortcutsDialog, SigningInDialog } from "./src/overlays/dialogs";
+import { bindRegionKeys, focusRegion } from "./src/ui/regions";
+import { DesktopShell } from "./src/workspace/desktop";
+import { MiniShell } from "./src/workspace/mini";
+import { PhoneShell } from "./src/workspace/phone";
+import { TerminalShell } from "./src/workspace/terminal";
+import { back, canBack, canForward, forward, HOME, nav, SEARCH, switchTo } from "./src/state/nav";
 import { installAppMenu } from "./src/platform/app-menu";
 import { installDesktopShell } from "./src/platform/desktop";
 import { installMediaControls } from "./src/platform/media";

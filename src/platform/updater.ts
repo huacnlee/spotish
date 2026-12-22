@@ -35,7 +35,7 @@
 //     nsh update-manifest --package dist/…nshpkg --notes CHANGES.md --key update.secret -o dist
 //   Publish with the nsh version of the app builds in the field, or set
 //   nsh.json "minRuntime" to the oldest runtime the TSX supports; when the
-//   TSX needs a newer Rust export, raise `Version.api()` (src/version.rs)
+//   TSX needs a newer Rust export, raise `Version.api()` (ext/spotish-native/src/version.rs)
 //   and gate on it, or ship an app build.
 // - Rust, NSH runtime or nsh.json changes: a new app build.
 //     nsh package --target linux|macos|windows   # per platform, *-<version>-<os>-<arch>.tar.gz/.zip

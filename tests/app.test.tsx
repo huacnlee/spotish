@@ -3,7 +3,7 @@
 // the phone's drawer and the keyboard.
 import { expect, open, test } from "nsh/test";
 import { collection } from "../src/backend/fixtures";
-import { sortTracks } from "../src/components/library/track-sort";
+import { sortTracks } from "../src/library/track-sort";
 
 /** What a launch after the first one has in its storage. */
 const LAUNCHED = { "firstRun:done": "1" };

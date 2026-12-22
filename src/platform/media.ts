@@ -1,7 +1,7 @@
 // Media keys and the system's Now Playing: MPRIS on Linux (Waybar's mpris
 // module, GNOME, KDE, `playerctl`), the media overlay and keys on Windows
 // (SMTC), Control Center and the keyboard's media keys on macOS. Rust
-// (`MediaControls`, src/media.rs) talks to the system; this file mirrors
+// (`MediaControls`, ext/spotish-native/src/media.rs) talks to the system; this file mirrors
 // the player into it and sends the system's commands to the player.
 //
 // Wiring (App.tsx, in the root component's body, which runs once):

@@ -46,6 +46,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
+          workspaces: ext/spotish-native
 
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
@@ -57,7 +58,7 @@ jobs:
         run: |
           # Windows checkouts may end lines with CRLF.
           cli="$(nsh --version | tr -d '\r' | sed -n 's/^nsh \([0-9][^ ]*\) .*/\1/p')"
-          locked="$(tr -d '\r' < Cargo.lock | grep -A1 '^name = "nsh-core"$' | sed -n 's/^version = "\(.*\)"$/\1/p' | sort -u)"
+          locked="$(tr -d '\r' < ext/spotish-native/Cargo.lock | grep -A1 '^name = "nsh-core"$' | sed -n 's/^version = "\(.*\)"$/\1/p' | sort -u)"
           echo "nsh CLI: $cli, Cargo.lock: $locked"
           [ -n "$cli" ] && [ -n "$locked" ] || { echo "::error::Could not read the CLI or the locked NSH version."; exit 1; }
           [ "$cli" = "$locked" ] || { echo "::error::NSH CLI ($cli) differs from Cargo.lock ($locked)."; exit 1; }
