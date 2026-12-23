@@ -9,7 +9,7 @@
 
 import { appInfo, platform } from "nsh";
 import { createNsMetry, describePlatform } from "nsmetry";
-import type { Route } from "../nav";
+import type { Route } from "./nav";
 import { isDemo } from "./engine";
 
 /** What the dashboard reads the OS and device class from, under the app's

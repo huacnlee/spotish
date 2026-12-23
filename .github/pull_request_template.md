@@ -26,5 +26,5 @@ platform).
 
 - [ ] The title is `<area>: <What the change does>` (see "Commits and pull requests" in CONTRIBUTING.md).
 - [ ] `nsh check`, `nsh build` and `nsh test` pass.
-- [ ] Changes to the bridge: `node --test src/bridge/tests/` passes and `node src/bridge/gen-source.mjs --check` is clean.
+- [ ] Changes to the bridge: `node --test tests/bridge/` passes and `node src/bridge/gen-source.mjs --check` is clean.
 - [ ] I reviewed the changes, including any AI-generated code.

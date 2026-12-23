@@ -97,8 +97,8 @@ Spotish is a demo.
 
 ## How it works
 
-- The **engine** (`src/spotify/`, Rust) starts your browser without a window, loads Spotify's web player, and drives it
-  over the Chrome DevTools Protocol.
+- The **engine** (`ext/spotish-native/src/spotify/`, Rust) starts your browser without a window, loads Spotify's web
+  player, and drives it over the Chrome DevTools Protocol.
 - A small **bridge** (`src/bridge/bridge.js`) runs inside the web player. It reads what the player itself uses to talk
   to Spotify, so the app can show the same data, reports the player's state, and presses its controls.
 - The **interface** (TSX, from `App.tsx`) is native NSH: a sidebar workspace that adapts from a desktop layout to a

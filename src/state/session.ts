@@ -5,7 +5,7 @@
 
 import { effect, signal, Storage, untracked } from "nsh";
 import { clearAccount, hydrate } from "../data/cache";
-import { resetNav } from "../nav";
+import { resetNav } from "./nav";
 import { backend } from "./engine";
 import { notify, report } from "./feedback";
 import { closeOverlays } from "./overlays";

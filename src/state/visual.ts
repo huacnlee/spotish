@@ -3,7 +3,7 @@
 // another effect for each track that starts (never the one just shown).
 
 import { effect, signal, Storage, untracked } from "nsh";
-import { EFFECT_NAMES, TOOLBAR_EFFECTS, type ToolbarEffect } from "../components/ui/toolbar-fx";
+import { EFFECT_NAMES, TOOLBAR_EFFECTS, type ToolbarEffect } from "../ui/toolbar-fx";
 import { player } from "./player";
 
 /** What the menu offers: an effect, or a different one each track. */

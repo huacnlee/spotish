@@ -4,12 +4,12 @@
   "version": "0.1.10",
   "build": 1,
   "icon": {
-    "macos": "icon-macos.png",
-    "windows": "icon-rounded.png",
-    "linux": "icon-rounded.png",
-    "web": "icon-rounded.png",
-    "ios": "icon.png",
-    "android": "icon.png"
+    "macos": "assets/icon/icon-macos.png",
+    "windows": "assets/icon/icon-rounded.png",
+    "linux": "assets/icon/icon-rounded.png",
+    "web": "assets/icon/icon-rounded.png",
+    "ios": "assets/icon/icon.png",
+    "android": "assets/icon/icon.png"
   },
   "appearance": "system",
   "theme": "theme.json",
@@ -19,7 +19,7 @@
       "height": 52
     }
   },
-  "rust": ".",
+  "rust": "ext/spotish-native",
   "singleInstance": true,
   "minRuntime": "0.7.0",
   "updater": {

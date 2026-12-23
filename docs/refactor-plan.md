@@ -1,5 +1,7 @@
 # Spotish refactor plan
 
+> Paths below are those of November 2026, before the folders were reorganized (see CONTRIBUTING.md, Project layout).
+
 Synthesized from four read-only reviews (Rust engine, bridge.js, TSX/state, architecture), November 2026. Visual design is being redone separately in Claude Design (see `design-brief.md`); this plan covers correctness, architecture and platform scope.
 
 ## Decisions needed from the owner

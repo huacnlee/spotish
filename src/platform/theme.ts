@@ -7,7 +7,7 @@
 //
 //   followSystemTheme();
 //
-// Rust (`SystemTheme`, src/theme.rs) finds, reads and watches the palette;
+// Rust (`SystemTheme`, ext/spotish-native/src/theme.rs) finds, reads and watches the palette;
 // the mapping onto tokens is ./palette.ts.
 
 import { cleanup, setColorScheme, setTheme, token, type Theme } from "nsh";
