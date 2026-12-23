@@ -44,7 +44,7 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: v0.10.0
+          version: v0.11.0
 
       # Reject a CLI from a different NSH release than the locked crates.
       - name: Compare the CLI with the locked NSH

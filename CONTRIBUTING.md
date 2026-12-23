@@ -16,17 +16,17 @@ demand play, skips) will not be merged. Point listeners to Spotify Premium inste
 
 1. **Rust** through [rustup](https://rustup.rs), and on Linux GTK 4.14+ development packages (see NSH's
    [installation guide](https://nsh.dev/docs/installation.md)).
-2. **The `nsh` CLI of the NSH release in `ext/spotish-native/Cargo.lock`.** The app follows an NSH release (now `0.10.0`).
+2. **The `nsh` CLI of the NSH release in `ext/spotish-native/Cargo.lock`.** The app follows an NSH release (now `0.11.0`).
    Install that release's build:
 
    ```sh
-   curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.10.0 sh
+   curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.11.0 sh
    nsh --version
    ```
 
    `nsh --version` prints the release first; it must equal the `version` of `Cargo.lock`'s `nsh-core` entry.
 
-   On Windows: `$env:NSH_VERSION="v0.10.0"; irm https://nsh.dev/install.ps1 | iex`.
+   On Windows: `$env:NSH_VERSION="v0.11.0"; irm https://nsh.dev/install.ps1 | iex`.
 
 3. **A browser with Widevine**: Google Chrome, Chromium, Microsoft Edge or Brave. Only needed to play music, not for
    demo mode or the tests.
@@ -34,7 +34,7 @@ demand play, skips) will not be merged. Point listeners to Spotify Premium inste
 ### How Spotish depends on NSH
 
 `ext/spotish-native/Cargo.toml` pins NSH's crates (`nsh-core`, and `nsh-engine` and `nsh-testing` for the tests) to one crates.io
-release, such as `0.10.0`. CI and release packaging install that release's prebuilt CLI with `native-shell/setup-nsh`
+release, such as `0.11.0`. CI and release packaging install that release's prebuilt CLI with `native-shell/setup-nsh`
 and reject a CLI whose version differs from `nsh-core` in `Cargo.lock`. To move to a newer NSH, change the version of
 the three crates in `Cargo.toml`, the `version:` of `setup-nsh` in both workflows and the version in this file and the
 README, run in `ext/spotish-native` `cargo update -p nsh-core -p nsh-engine -p nsh-testing`, then run the checks below.
