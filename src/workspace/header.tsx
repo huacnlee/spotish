@@ -91,6 +91,7 @@ function SearchBox(props: { onSearch: boolean; onDone: () => void }) {
         }}
         placeholder="What do you want to play?"
         accessibilityLabel="Search Spotify"
+        autoCorrect={false}
         returnKeyType="search"
         submitBehavior="submit"
         autoFocus

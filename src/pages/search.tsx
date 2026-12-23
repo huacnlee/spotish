@@ -62,6 +62,7 @@ export function SearchPage() {
             onChange={({ value }) => query.set(value)}
             placeholder="What do you want to play?"
             accessibilityLabel="Search Spotify"
+            autoCorrect={false}
             returnKeyType="search"
             autoFocus={!terminal}
             class="flex-1 text-base text-foreground"
