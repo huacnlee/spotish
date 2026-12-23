@@ -14,6 +14,7 @@
   "appearance": "system",
   "theme": "theme.json",
   "window": {
+    "defaultSize": { "width": 1200, "height": 800 },
     "titleBar": {
       "style": "hidden",
       "height": 52

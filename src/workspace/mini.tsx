@@ -4,7 +4,8 @@
 // position and the transport. Wide and short, the cover sits beside the
 // rest; otherwise above it. The title bar keeps only the app's mark and
 // name, the light menu and a button that makes the window large again (the
-// system's minimize and maximize go too: `installDesktopShell`).
+// system's minimize and maximize go too, except on Linux:
+// `installDesktopShell`).
 
 import { effect, Text, View, windowSize } from "nsh";
 import { Toolbar } from "nsh/base";
