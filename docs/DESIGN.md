@@ -262,7 +262,7 @@ margin runs round the content and under the title bar.
 - The title bar is simpler and lower (36): the mark and the name (the name
   from 320 wide), then the light menu and Expand, which makes the window
   1100 × 760 again. The system's minimize and maximize go; only close stays.
-  Linux keeps its system bar, without those two buttons.
+  Linux keeps its system bar as it is.
 - Now Playing closes as the window gets small; the desktop's shell comes
   back as it grows.
 

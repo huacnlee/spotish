@@ -46,7 +46,7 @@ export interface DesktopShellOptions {
   /** Closing the main window hides it (true, the default) or quits. */
   hideOnClose?: boolean;
   /** Whether the window shows the mini player (reactive): its title bar is
-   * then lower, and the system's controls keep only close. */
+   * then lower, and the system's controls keep only close (not on Linux). */
   mini?: () => boolean;
 }
 
@@ -132,13 +132,18 @@ export function installDesktopShell(opts: DesktopShellOptions): DesktopShell {
   if (platform.os === "linux") win.set({ titleBar: { style: "default" } });
 
   // The mini player's title bar is simpler: lower, and without minimize and
-  // maximize (only close stays). Linux keeps the system's bar as it is.
+  // maximize (only close stays). Linux keeps the system's bar as it is: there
+  // a window without those buttons gets a bar of GTK's own, and changing bars
+  // closes the window and opens it again.
   const mini = opts.mini;
-  if (mini) {
+  if (mini && platform.os !== "linux") {
     effect(() => {
       const small = mini();
-      win.set({ minimizable: !small, maximizable: !small });
-      if (platform.os !== "linux") win.set({ titleBar: { style: "hidden", height: small ? MINI_TITLE_BAR : TITLE_BAR } });
+      win.set({
+        minimizable: !small,
+        maximizable: !small,
+        titleBar: { style: "hidden", height: small ? MINI_TITLE_BAR : TITLE_BAR },
+      });
     });
     cleanup(() => win.set({ minimizable: true, maximizable: true }));
   }
