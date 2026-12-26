@@ -13,7 +13,7 @@ publish = false
 nsh-icon-tabler = "0.2.5"
 nsh-icon = "0.2.5"
 # Keep NSH crates and the CLI pinned to the same release (see CONTRIBUTING.md).
-nsh-core = "0.11.0"
+nsh-core = "0.11.1"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -96,5 +96,5 @@ windows = { version = "0.62", features = [
 windows-core = "0.62"
 
 [dev-dependencies]
-nsh-engine = "0.11.0"
-nsh-testing = "0.11.0"
+nsh-engine = "0.11.1"
+nsh-testing = "0.11.1"
