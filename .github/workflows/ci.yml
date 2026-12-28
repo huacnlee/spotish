@@ -23,11 +23,19 @@ jobs:
         with:
           ref: ${{ matrix.ref }}
       - name: Install clang
-        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev llvm
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - name: Cache cargo
+        if: matrix.ref != 'main'
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          workspaces: |
+            ext/spotish-native
+            .nsh/rust-describe -> ../../target
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
@@ -37,15 +45,17 @@ jobs:
           mkdir -p out
           time nsh test tests/app.test.tsx --target web --headless --junit out/app.xml
       - name: Web tests, again (nothing to build)
-        if: matrix.ref != 'main'
+        if: always() && matrix.ref != 'main'
         run: time nsh test tests/app.test.tsx --target web --headless
       - name: The other test files on the Web
-        if: matrix.ref != 'main'
+        if: always() && matrix.ref != 'main'
         continue-on-error: true
         run: time nsh test tests --target web --headless --junit out/all.xml
       - name: cargo check for wasm32, cold
         if: always()
         continue-on-error: true
+        env:
+          RUSTFLAGS: --cfg getrandom_backend="custom"
         run: time cargo check --manifest-path ext/spotish-native/Cargo.toml --lib --target wasm32-unknown-unknown
       - uses: actions/upload-artifact@v4
         if: always()
