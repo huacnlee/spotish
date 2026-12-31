@@ -13,13 +13,22 @@
 //! stale `-wal`/`-shm` sidecars are removed (a stale WAL would otherwise be
 //! replayed onto the new database). Copying the files of a running browser
 //! one by one can tear them.
+//!
+//! The Web build has no browser profile to read and no SQLite, so there the
+//! functions that open a database are the stand-ins in `no_sqlite`.
 
 use std::{
     io,
     path::{Path, PathBuf},
 };
 
+#[cfg(not(target_arch = "wasm32"))]
 use rusqlite::{Connection, OpenFlags};
+
+#[cfg(target_arch = "wasm32")]
+pub use no_sqlite::session_cookie_stamp;
+#[cfg(target_arch = "wasm32")]
+use no_sqlite::{backup, verify};
 
 use super::{chrome, paths::Paths};
 
@@ -69,6 +78,7 @@ pub fn has_cookies(profile: &Path) -> bool {
 /// `profile`'s cookie database, read-only, or `None` when there is none.
 /// Chromium writes new cookies to disk within about 30 s, without closing,
 /// and keeps the value encrypted, so either column counts as a value.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn session_cookie_stamp(profile: &Path) -> Option<i64> {
     COOKIE_DBS.iter().find_map(|db| {
         let path = profile.join(db);
@@ -186,6 +196,7 @@ pub fn copy_database(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Backs `from` up into `to`. The other browser's own database is opened
 /// read-only (`writable: false`), so Spotish never writes to it.
+#[cfg(not(target_arch = "wasm32"))]
 fn backup(from: &Path, to: &Path, writable: bool) -> Result<(), String> {
     let mode = if writable { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
     let source =
@@ -195,6 +206,7 @@ fn backup(from: &Path, to: &Path, writable: bool) -> Result<(), String> {
 }
 
 /// Checks that `db` is a whole SQLite database with a `cookies` table.
+#[cfg(not(target_arch = "wasm32"))]
 fn verify(db: &Path) -> Result<(), String> {
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
     let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| e.to_string())?;
@@ -208,6 +220,28 @@ fn verify(db: &Path) -> Result<(), String> {
         return Err("the copied database has no cookies table".into());
     }
     Ok(())
+}
+
+/// The Web's stand-ins for the functions that need SQLite. They answer as if
+/// there were no cookie database: no login is found, and a copy fails rather
+/// than pretend it was made. Demo mode, all the Web runs, calls none of them.
+#[cfg(target_arch = "wasm32")]
+mod no_sqlite {
+    use std::path::Path;
+
+    const NO_SQLITE: &str = "the Web build cannot read a browser's cookies";
+
+    pub fn session_cookie_stamp(_profile: &Path) -> Option<i64> {
+        None
+    }
+
+    pub fn backup(_from: &Path, _to: &Path, _writable: bool) -> Result<(), String> {
+        Err(NO_SQLITE.into())
+    }
+
+    pub fn verify(_db: &Path) -> Result<(), String> {
+        Err(NO_SQLITE.into())
+    }
 }
 
 /// Copies a small file through a temporary sibling and a rename.

@@ -31,6 +31,7 @@ pub struct Engine {
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 
 /// How long the exit hook waits for the browser to close.
+#[cfg(not(target_arch = "wasm32"))]
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(8);
 
 /// The engine, started on first call: the real web player, or the recorded
@@ -39,7 +40,9 @@ pub fn engine() -> &'static Engine {
     ENGINE.get_or_init(|| {
         let demo = std::env::var_os("SPOTISH_DEMO").is_some_and(|v| v != "0");
         let (session, state, thread) = if demo { demo::session() } else { Session::start(Paths::platform()) };
+        // A Web page has no process exit to hook.
         // SAFETY: registering a plain `extern "C" fn` with the C runtime.
+        #[cfg(not(target_arch = "wasm32"))]
         unsafe {
             libc::atexit(shut_down_at_exit);
         }
@@ -47,6 +50,7 @@ pub fn engine() -> &'static Engine {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 extern "C" fn shut_down_at_exit() {
     if let Some(engine) = ENGINE.get() {
         engine.shutdown(SHUTDOWN_WAIT);
