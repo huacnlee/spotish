@@ -161,6 +161,11 @@ embeds it; after editing it, run `node src/bridge/gen-source.mjs`.
 The website (`website/`, Astro) is separate: `cd website && bun install && bun run build`. It also serves the
 installers, `website/public/install.sh` and `install.ps1`.
 
+`installer/` makes the installer for Windows, `spotish-windows-x86_64-setup.exe`, with the latest
+[NSH Setup](https://github.com/huacnlee/nsh-setup): `setup.iss` is its script, and `theme.json` and the icons its look.
+The workflow installs and removes it on Windows before it is published. It needs no administrator, and installs where
+`install.ps1` does, so either one updates the other.
+
 ## Built on NSH
 
 Read NSH's [coding and design guides](https://nsh.dev/docs) before changing the interface, and keep the look Spotish's
