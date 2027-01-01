@@ -13,7 +13,7 @@
 // cell of a recycling `List` shows other items as it scrolls.
 
 import { type RegionName, regionEntry } from "./regions";
-import { cleanup, effect, keymap, type ListRef, reduceMotion, signal, untracked, type ViewRef, type ViewToken } from "nsh";
+import { cleanup, effect, Keyboard, keymap, type ListRef, reduceMotion, signal, untracked, type ViewRef, type ViewToken } from "nsh";
 
 /** How a list reports its items in view: wholly shown ones only, so an item
  * cut by an edge is scrolled to. */
@@ -344,6 +344,8 @@ export function createListKeys(options: {
     },
     onViewableItemsChange: (info) => view.report(info),
     pressed(index) {
+      // A search field still being typed in would take Space and the arrows.
+      Keyboard.dismiss();
       active.set(index);
     },
   };

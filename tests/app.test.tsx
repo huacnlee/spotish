@@ -201,6 +201,12 @@ test("space plays and pauses, but types in the search field", async () => {
   expect(app.shows("id:player >> role:button[Pause]")).toBe(true);
   await app.submit("label:Search Spotify");
   await app.waitFor("role:button[Glass Bees, Mira Vale]");
+  // A press on a song ends the typing: space is the player's again.
+  await app.press("role:button[Glass Bees, Mira Vale]");
+  await app.waitFor("id:player >> text:Glass Bees");
+  await app.waitFor("id:player >> role:button[Pause]");
+  await app.keyboard.press("space");
+  await app.waitFor("id:player >> role:button[Play]");
 });
 
 test("an ad shows its own title and a link to Premium; seeking is off", async () => {

@@ -105,7 +105,7 @@ export function Card(props: {
               playing() ? "translate-y-0 scale-100 opacity-100" : "translate-y-3 scale-75 opacity-0"
             }`}
           >
-            <PlayButton focusable={!props.keys} playing={playing()} size={playSize(width())} disabled={!ready()} onPress={play} />
+            <PlayButton focusable={!props.keys} playing={playing()} size={playSize(width())} disabled={!ready()} onPress={() => { props.keys?.pressed(props.index ?? 0); play(); }} />
           </View>
         </If>
       </View>
