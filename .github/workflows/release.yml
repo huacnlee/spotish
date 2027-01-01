@@ -126,6 +126,17 @@ jobs:
           esac
           rm dist/sha256sums
 
+      # The installer for Windows, made with the latest NSH Setup, and tried here.
+      - name: Build the installer
+        if: matrix.target == 'windows'
+        shell: pwsh
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          $version = (Get-Content -Raw nsh.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME -replace '^v' }
+          installer/build.ps1 -Version $version -Folder "$env:RUNNER_TEMP/out/Spotish" -Output "dist/$($env:ASSET -replace '\.zip$', '-setup.exe')"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
