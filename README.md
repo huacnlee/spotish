@@ -28,7 +28,7 @@ the catalogue, your library and Spotify's ads all work exactly as Spotify intend
 curl -fsSL https://huacnlee.github.io/spotish/install.sh | bash
 ```
 
-**Windows** — run in PowerShell:
+**Windows** — download and run [the installer](https://github.com/huacnlee/spotish/releases/latest/download/spotish-windows-x86_64-setup.exe), or run in PowerShell:
 
 ```powershell
 irm https://huacnlee.github.io/spotish/install.ps1 | iex

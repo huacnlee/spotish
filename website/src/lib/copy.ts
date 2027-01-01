@@ -18,6 +18,8 @@ export interface Copy {
   installUnix: string;
   installWindows: string;
   installNote: string;
+  downloadWindows: string;
+  orCommand: string;
   installRequirements: string;
   readScript: string;
   copy: string;
@@ -74,6 +76,8 @@ export const copy: Record<"en" | "zh-CN", Copy> = {
     installNote: "The installer picks your platform and checks the release's checksum. No sudo required.",
     installRequirements: "Apple silicon on macOS 14 or later, x86_64 Linux with GTK 4.14 or later, or x86_64 Windows; plus Chrome, Chromium, Edge or Brave, and a Spotify account. macOS builds are not notarized, so the first launch may need approval in Privacy & Security.",
     readScript: "Read the installer",
+    downloadWindows: "Download for Windows",
+    orCommand: "Or run this in PowerShell:",
     copy: "Copy",
     copied: "Copied",
     copyFailed: "Select to copy",
@@ -155,6 +159,8 @@ export const copy: Record<"en" | "zh-CN", Copy> = {
     installUnix: "macOS / Linux",
     installWindows: "Windows",
     installNote: "安装脚本会选择对应平台，并校验发行包的校验和。无需 sudo。",
+    downloadWindows: "下载 Windows 版",
+    orCommand: "或在 PowerShell 中运行：",
     installRequirements: "需要 macOS 14 及以上的 Apple 芯片设备、带 GTK 4.14 及以上的 x86_64 Linux，或 x86_64 Windows；另需 Chrome、Chromium、Edge 或 Brave，以及 Spotify 账号。macOS 版本未经公证，首次启动可能需要在“隐私与安全性”中允许。",
     readScript: "查看安装脚本",
     copy: "复制",

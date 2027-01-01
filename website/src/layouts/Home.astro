@@ -26,7 +26,7 @@ const nsh = (text: string) => escape(text).replace(/\bNSH\b/g, '<a class="nsh-li
 const site = 'https://huacnlee.github.io/spotish';
 const commands = [
   { id: 'unix', label: t.installUnix, command: `curl -fsSL ${site}/install.sh | bash`, href: `${repo}/blob/main/website/public/install.sh` },
-  { id: 'windows', label: t.installWindows, command: `irm ${site}/install.ps1 | iex`, href: `${repo}/blob/main/website/public/install.ps1` },
+  { id: 'windows', label: t.installWindows, setup: `${repo}/releases/latest/download/spotish-windows-x86_64-setup.exe`, command: `irm ${site}/install.ps1 | iex`, href: `${repo}/blob/main/website/public/install.ps1` },
 ];
 const related = [
   { name: 'NSH', href: 'https://nsh.dev', description: t.relatedDescriptions.nsh },
@@ -64,6 +64,7 @@ const related = [
       /* A quiet band, not a card: hairlines above and below, the line
          centred, muted like the page's other fine print. */
       .quick-install{padding:0 0 40px}
+      .setup-row{display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin:16px 0;font-size:13px;color:var(--muted)}
       .install-requirements{margin:14px 0 0;font-size:12px;color:var(--muted)}
       .notice-banner{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 32px;padding:14px 0;border-block:1px solid var(--subtle);color:var(--muted)}
       .notice-banner p{margin:0;min-width:0;font-size:12px;line-height:1.7;color:var(--warn);text-align:center;white-space:pre-line}
@@ -148,7 +149,8 @@ const related = [
         <div class="install-heading"><h2 id="install-title">{t.install}</h2><div class="install-tabs" role="tablist" aria-label={t.installTabs}>
           {commands.map(({ id, label }, index) => <button id={`tab-${id}`} type="button" role="tab" aria-controls={`panel-${id}`} aria-selected={index === 0 ? 'true' : 'false'} tabindex={index === 0 ? 0 : -1}>{label}</button>)}
         </div></div>
-        {commands.map(({ id, command, href }, index) => <div id={`panel-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`} tabindex="0" hidden={index !== 0}>
+        {commands.map(({ id, command, href, setup }, index) => <div id={`panel-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`} tabindex="0" hidden={index !== 0}>
+          {setup && <div class="setup-row"><a class="button primary" href={setup}>{t.downloadWindows}</a><span>{t.orCommand}</span></div>}
           <div class="command-block"><pre id={`command-${id}`}><code>{command}</code></pre><button type="button" class="copy-button" data-copy={`command-${id}`} data-copied={t.copied} data-error={t.copyFailed}>{t.copy}</button></div>
           <div class="install-meta"><p>{t.installNote}</p><a class="script-link" href={href}>{t.readScript} ↗</a></div>
         </div>)}
