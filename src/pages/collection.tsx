@@ -77,7 +77,10 @@ function Header(props: { uri: string; data: Collection; entrance: boolean; group
         playing={isPlayingContext(props.uri)}
         size={size}
         disabled={!canPlay()}
-        onPress={() => toggleCollection(props.uri)}
+        onPress={() => {
+          keys.pressed(0);
+          toggleCollection(props.uri);
+        }}
       />
     </View>
   );
